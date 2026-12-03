@@ -45,51 +45,53 @@ export default function NavegacionApp() {
     <NavigationContainer>
       <Stack.Navigator
         screenOptions={{
-          headerStyle: { backgroundColor: COLORES.primario },
-          headerTintColor: COLORES.blanco,
-          headerTitleStyle: { fontWeight: '700' }
+          headerStyle: { backgroundColor: COLORES.tarjeta },
+          headerTintColor: COLORES.texto,
+          headerTitleStyle: { fontWeight: '800', fontSize: 17 },
+          headerShadowVisible: false,
+          contentStyle: { backgroundColor: COLORES.fondo }
         }}
       >
         {!token || !usuario ? (
           <>
             <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
-            <Stack.Screen name="RegistroCliente" component={RegistroClienteScreen} options={{ title: 'Registro Cliente' }} />
-            <Stack.Screen name="RegistroProfesional" component={RegistroProfesionalScreen} options={{ title: 'Registro Profesional' }} />
+            <Stack.Screen name="RegistroCliente" component={RegistroClienteScreen} options={{ title: 'Crear cuenta cliente' }} />
+            <Stack.Screen name="RegistroProfesional" component={RegistroProfesionalScreen} options={{ title: 'Registro profesional' }} />
           </>
         ) : usuario.rol === 'CLIENTE' ? (
           <>
-            <Stack.Screen name="Busqueda" component={BusquedaScreen} options={{ title: 'Buscar Profesionales' }} />
-            <Stack.Screen name="Resultados" component={ResultadosScreen} options={{ title: 'Resultados' }} />
-            <Stack.Screen name="PerfilProfesional" component={PerfilProfesionalScreen} options={{ title: 'Perfil Profesional' }} />
-            <Stack.Screen name="CrearSolicitud" component={CrearSolicitudScreen} options={{ title: 'Solicitar Servicio' }} />
-            <Stack.Screen name="MisSolicitudes" component={MisSolicitudesScreen} options={{ title: 'Mis Solicitudes' }} />
-            <Stack.Screen name="DetalleSolicitud" component={DetalleSolicitudScreen} options={{ title: 'Detalle de Solicitud' }} />
-            <Stack.Screen name="Chat" component={ChatScreen} options={{ title: 'Chat del Servicio' }} />
-            <Stack.Screen name="Resena" component={ResenaScreen} options={{ title: 'Calificar Servicio' }} />
-            <Stack.Screen name="MetodosPago" component={MetodosPagoScreen} options={{ title: 'Mis Métodos de Pago' }} />
-            <Stack.Screen name="PagoServicio" component={PagoServicioScreen} options={{ title: 'Pago y Comprobante' }} />
-            <Stack.Screen name="ReportarUsuario" component={ReportarUsuarioScreen} options={{ title: 'Reportar Problema' }} />
-            <Stack.Screen name="Soporte" component={SoporteScreen} options={{ title: 'Ayuda y Soporte' }} />
+            <Stack.Screen name="Busqueda" component={BusquedaScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="Resultados" component={ResultadosScreen} options={{ title: 'Profesionales cercanos' }} />
+            <Stack.Screen name="PerfilProfesional" component={PerfilProfesionalScreen} options={{ title: 'Perfil profesional' }} />
+            <Stack.Screen name="CrearSolicitud" component={CrearSolicitudScreen} options={{ title: 'Solicitar servicio' }} />
+            <Stack.Screen name="MisSolicitudes" component={MisSolicitudesScreen} options={{ title: 'Mis solicitudes' }} />
+            <Stack.Screen name="DetalleSolicitud" component={DetalleSolicitudScreen} options={{ title: 'Detalle de solicitud' }} />
+            <Stack.Screen name="Chat" component={ChatScreen} options={{ title: 'Chat en tiempo real' }} />
+            <Stack.Screen name="Resena" component={ResenaScreen} options={{ title: 'Calificar servicio' }} />
+            <Stack.Screen name="MetodosPago" component={MetodosPagoScreen} options={{ title: 'Pagos y PayPal' }} />
+            <Stack.Screen name="PagoServicio" component={PagoServicioScreen} options={{ title: 'Pago en custodia PayPal' }} />
+            <Stack.Screen name="ReportarUsuario" component={ReportarUsuarioScreen} options={{ title: 'Reportar problema' }} />
+            <Stack.Screen name="Soporte" component={SoporteScreen} options={{ title: 'Ayuda y soporte' }} />
           </>
         ) : usuario.rol === 'PROFESIONAL' ? (
           <>
-            <Stack.Screen name="PanelProfesional" component={PanelProfesionalScreen} options={{ title: 'Mi Cuenta Profesional' }} />
-            <Stack.Screen name="MisSolicitudes" component={MisSolicitudesScreen} options={{ title: 'Bandeja de Solicitudes' }} />
-            <Stack.Screen name="DetalleSolicitud" component={DetalleSolicitudScreen} options={{ title: 'Detalle de Solicitud' }} />
-            <Stack.Screen name="Chat" component={ChatScreen} options={{ title: 'Chat del Servicio' }} />
-            <Stack.Screen name="ConfigurarTarifas" component={ConfigurarTarifasScreen} options={{ title: 'Configurar Tarifas' }} />
-            <Stack.Screen name="PerfilProfesional" component={PerfilProfesionalScreen} options={{ title: 'Perfil Profesional' }} />
-            <Stack.Screen name="PagoServicio" component={PagoServicioScreen} options={{ title: 'Comprobante de Pago' }} />
-            <Stack.Screen name="ReportarUsuario" component={ReportarUsuarioScreen} options={{ title: 'Reportar Cliente' }} />
-            <Stack.Screen name="Soporte" component={SoporteScreen} options={{ title: 'Ayuda y Soporte' }} />
+            <Stack.Screen name="PanelProfesional" component={PanelProfesionalScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="MisSolicitudes" component={MisSolicitudesScreen} options={{ title: 'Bandeja de solicitudes' }} />
+            <Stack.Screen name="DetalleSolicitud" component={DetalleSolicitudScreen} options={{ title: 'Detalle de solicitud' }} />
+            <Stack.Screen name="Chat" component={ChatScreen} options={{ title: 'Chat en tiempo real' }} />
+            <Stack.Screen name="ConfigurarTarifas" component={ConfigurarTarifasScreen} options={{ title: 'Mis tarifas' }} />
+            <Stack.Screen name="PerfilProfesional" component={PerfilProfesionalScreen} options={{ title: 'Perfil profesional' }} />
+            <Stack.Screen name="PagoServicio" component={PagoServicioScreen} options={{ title: 'Comprobante de pago' }} />
+            <Stack.Screen name="ReportarUsuario" component={ReportarUsuarioScreen} options={{ title: 'Reportar cliente' }} />
+            <Stack.Screen name="Soporte" component={SoporteScreen} options={{ title: 'Ayuda y soporte' }} />
           </>
         ) : (
           <>
-            <Stack.Screen name="PendientesVerificacion" component={PendientesVerificacionScreen} options={{ title: 'Verificación de Identidad' }} />
-            <Stack.Screen name="DetalleVerificacion" component={DetalleVerificacionScreen} options={{ title: 'Revisar Expediente' }} />
-            <Stack.Screen name="ColaReportes" component={ColaReportesScreen} options={{ title: 'Cola de Reportes' }} />
-            <Stack.Screen name="DetalleReporteAdmin" component={DetalleReporteAdminScreen} options={{ title: 'Resolver Reporte' }} />
-            <Stack.Screen name="BandejaSoporteAdmin" component={BandejaSoporteAdminScreen} options={{ title: 'Bandeja de Soporte' }} />
+            <Stack.Screen name="PendientesVerificacion" component={PendientesVerificacionScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="DetalleVerificacion" component={DetalleVerificacionScreen} options={{ title: 'Revisar expediente' }} />
+            <Stack.Screen name="ColaReportes" component={ColaReportesScreen} options={{ title: 'Cola de reportes' }} />
+            <Stack.Screen name="DetalleReporteAdmin" component={DetalleReporteAdminScreen} options={{ title: 'Resolver reporte' }} />
+            <Stack.Screen name="BandejaSoporteAdmin" component={BandejaSoporteAdminScreen} options={{ title: 'Bandeja de soporte' }} />
           </>
         )}
       </Stack.Navigator>

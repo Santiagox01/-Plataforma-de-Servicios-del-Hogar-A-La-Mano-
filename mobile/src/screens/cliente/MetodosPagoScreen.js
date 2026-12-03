@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import {
   eliminarMetodoPagoApi,
   listarMetodosPagoApi,
@@ -8,17 +9,22 @@ import {
   registrarMetodoPayPalApi
 } from '../../api/pagosApi';
 import { useAuth } from '../../context/AuthContext';
-import { BotonPrimario, CampoTexto, TarjetaAviso } from '../../components/ComponentesComunes';
-import { COLORES, ESPACIADO } from '../../theme/tema';
+import {
+  BarraNavegacionInferior,
+  BotonPrimario,
+  CampoTexto,
+  TarjetaAviso
+} from '../../components/ComponentesComunes';
+import { COLORES, ESPACIADO, RADIOS, SOMBRAS } from '../../theme/tema';
 
 const TIPOS_TARJETA = [
   { codigo: 'TARJETA_CREDITO', etiqueta: 'Tarjeta Crédito' },
   { codigo: 'TARJETA_DEBITO', etiqueta: 'Tarjeta Débito' }
 ];
 
-export default function MetodosPagoScreen() {
+export default function MetodosPagoScreen({ navigation }) {
   const { token, usuario } = useAuth();
-  const [config, setConfig] = useState({ pasarelaActiva: 'simulada', requiereAprobacionExterna: false });
+  const [config, setConfig] = useState({ pasarelaActiva: 'paypal', requiereAprobacionExterna: true });
   const [metodos, setMetodos] = useState([]);
   const [tipo, setTipo] = useState('TARJETA_CREDITO');
   const [numeroTarjeta, setNumeroTarjeta] = useState('');
@@ -82,7 +88,7 @@ export default function MetodosPagoScreen() {
     setCargando(true);
     try {
       const creado = await registrarMetodoPayPalApi(token, aliasPayPal);
-      setExito(`Método ${creado.resumen} disponible para tus pagos.`);
+      setExito(`Método ${creado.resumen} listo para tus pagos.`);
       await cargar();
     } catch (e) {
       setError(e.mensaje || 'No fue posible vincular el método PayPal.');
@@ -105,210 +111,175 @@ export default function MetodosPagoScreen() {
   const tienePayPal = metodos.some((m) => m.tipo === 'PAYPAL');
 
   return (
-    <ScrollView contentContainerStyle={estilos.contenedor}>
-      {error ? <TarjetaAviso tipo="error" mensaje={error} /> : null}
-      {exito ? <TarjetaAviso tipo="exito" mensaje={exito} /> : null}
+    <View style={estilos.pantalla}>
+      <ScrollView contentContainerStyle={estilos.contenedor}>
+        {error ? <TarjetaAviso tipo="error" mensaje={error} /> : null}
+        {exito ? <TarjetaAviso tipo="exito" mensaje={exito} /> : null}
 
-      {esPayPal ? (
+        {esPayPal ? (
+          <View style={estilos.tarjeta}>
+            <TarjetaAviso
+              tipo="paypal"
+              titulo="Pasarela activa: PayPal Sandbox"
+              mensaje="Con PayPal no necesitas guardar números de tarjetas ni CVV en A La Mano. Apruebas cada pago directamente en PayPal Sandbox."
+            />
+            {!tienePayPal ? (
+              <>
+                <CampoTexto
+                  etiqueta="Correo o alias PayPal (referencia)"
+                  valor={aliasPayPal}
+                  onChangeText={setAliasPayPal}
+                  placeholder="comprador@personal.example.com"
+                  keyboardType="email-address"
+                  icono="mail-outline"
+                />
+                <BotonPrimario
+                  titulo="Vincular referencia PayPal"
+                  icono="card"
+                  variante="paypal"
+                  onPress={vincularPayPal}
+                  cargando={cargando}
+                />
+              </>
+            ) : (
+              <TarjetaAviso tipo="exito" mensaje="Tu cuenta PayPal está lista para pagar solicitudes en custodia." />
+            )}
+          </View>
+        ) : (
+          <View style={estilos.tarjeta}>
+            <TarjetaAviso
+              tipo="info"
+              titulo="Modo offline / simulado"
+              mensaje="Los datos de tarjeta se envían a la pasarela y solo se conserva el token seguro."
+            />
+            <Text style={estilos.titulo}>Agregar tarjeta</Text>
+            <View style={estilos.fila}>
+              {TIPOS_TARJETA.map((t) => (
+                <TouchableOpacity
+                  key={t.codigo}
+                  style={[estilos.chip, tipo === t.codigo && estilos.chipActivo]}
+                  onPress={() => setTipo(t.codigo)}
+                >
+                  <Text style={[estilos.textoChip, tipo === t.codigo && estilos.textoChipActivo]}>{t.etiqueta}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <CampoTexto etiqueta="Titular" valor={titular} onChangeText={setTitular} />
+            <CampoTexto etiqueta="Número de tarjeta" valor={numeroTarjeta} onChangeText={setNumeroTarjeta} keyboardType="numeric" />
+            <CampoTexto etiqueta="CVV" valor={cvv} onChangeText={setCvv} keyboardType="numeric" secureTextEntry />
+            <View style={estilos.fila}>
+              <View style={{ flex: 1 }}>
+                <CampoTexto etiqueta="Mes" valor={mesVencimiento} onChangeText={setMesVencimiento} keyboardType="numeric" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <CampoTexto etiqueta="Año" valor={anioVencimiento} onChangeText={setAnioVencimiento} keyboardType="numeric" />
+              </View>
+            </View>
+            <BotonPrimario titulo="Guardar tarjeta" onPress={agregarTarjeta} cargando={cargando} />
+          </View>
+        )}
+
         <View style={estilos.tarjeta}>
-          <TarjetaAviso
-            tipo="info"
-            titulo="Pasarela activa: PayPal Sandbox"
-            mensaje={
-              'Con PayPal no necesitas registrar ni almacenar datos de tarjetas en A La Mano.\n' +
-              'Al pagar una solicitud te redirigiremos a PayPal Sandbox para aprobar el pago en USD.'
-            }
-          />
-          {!tienePayPal ? (
-            <>
-              <CampoTexto
-                etiqueta="Correo o alias PayPal (referencia visual)"
-                valor={aliasPayPal}
-                onChangeText={setAliasPayPal}
-                placeholder="comprador@personal.example.com"
-                keyboardType="email-address"
-              />
-              <BotonPrimario titulo="Registrar método PayPal" onPress={vincularPayPal} cargando={cargando} />
-            </>
+          <Text style={estilos.titulo}>Métodos registrados ({metodos.length})</Text>
+          {metodos.length === 0 ? (
+            <Text style={estilos.texto}>No tienes métodos de pago registrados.</Text>
           ) : (
-            <TarjetaAviso tipo="exito" mensaje="Ya tienes tu método PayPal listo en la cuenta." />
+            metodos.map((m) => (
+              <View key={m.idMetodoPago} style={estilos.itemMetodo}>
+                <View style={estilos.icoMetodo}>
+                  <Ionicons name="card" size={18} color={COLORES.paypal} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={estilos.resumen}>{m.resumen}</Text>
+                  <Text style={estilos.texto}>{m.titular}</Text>
+                </View>
+                <TouchableOpacity onPress={() => eliminar(m.idMetodoPago)}>
+                  <Ionicons name="trash-outline" size={18} color={COLORES.peligro} />
+                </TouchableOpacity>
+              </View>
+            ))
           )}
         </View>
-      ) : (
-        <>
-          <TarjetaAviso
-            tipo="info"
-            titulo="Tarjetas de prueba (Pasarela Simulada)"
-            mensaje={
-              '• Terminada en 4242: aprueba registro y cobro.\n' +
-              '• Terminada en 0002: registra, rechaza cobro por fondos insuficientes.\n' +
-              '• Terminada en 0001: rechazada al registrar. Nunca guardamos PAN ni CVV.'
-            }
-          />
+      </ScrollView>
 
-          <View style={estilos.tarjeta}>
-            <Text style={estilos.titulo}>Agregar nueva tarjeta</Text>
-            <View style={estilos.filaChips}>
-              {TIPOS_TARJETA.map((t) => {
-                const activo = tipo === t.codigo;
-                return (
-                  <TouchableOpacity
-                    key={t.codigo}
-                    style={[estilos.chip, activo && estilos.chipActivo]}
-                    onPress={() => setTipo(t.codigo)}
-                  >
-                    <Text style={[estilos.textoChip, activo && estilos.textoChipActivo]}>{t.etiqueta}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            <CampoTexto
-              etiqueta="Nombre del titular"
-              valor={titular}
-              onChangeText={setTitular}
-              placeholder="Como aparece en la tarjeta"
-            />
-            <CampoTexto
-              etiqueta="Número de tarjeta"
-              valor={numeroTarjeta}
-              onChangeText={setNumeroTarjeta}
-              placeholder="4242424242424242"
-              keyboardType="numeric"
-            />
-            <View style={estilos.fila}>
-              <View style={estilos.col}>
-                <CampoTexto
-                  etiqueta="Mes (MM)"
-                  valor={mesVencimiento}
-                  onChangeText={setMesVencimiento}
-                  keyboardType="numeric"
-                />
-              </View>
-              <View style={estilos.col}>
-                <CampoTexto
-                  etiqueta="Año (AAAA)"
-                  valor={anioVencimiento}
-                  onChangeText={setAnioVencimiento}
-                  keyboardType="numeric"
-                />
-              </View>
-              <View style={estilos.col}>
-                <CampoTexto
-                  etiqueta="CVV"
-                  valor={cvv}
-                  onChangeText={setCvv}
-                  keyboardType="numeric"
-                  secureTextEntry
-                />
-              </View>
-            </View>
-
-            <BotonPrimario titulo="Validar y guardar tarjeta" onPress={agregarTarjeta} cargando={cargando} />
-          </View>
-        </>
-      )}
-
-      <Text style={estilos.tituloLista}>Mis métodos guardados ({metodos.length})</Text>
-      {metodos.length === 0 ? (
-        <TarjetaAviso tipo="alerta" mensaje="Aún no tienes métodos de pago registrados." />
-      ) : (
-        metodos.map((m) => (
-          <View key={m.idMetodoPago} style={estilos.tarjeta}>
-            <View style={estilos.filaEspacio}>
-              <View>
-                <Text style={estilos.resumen}>{m.resumen}</Text>
-                <Text style={estilos.detalle}>
-                  {m.tipo}
-                  {m.mesVencimiento && m.anioVencimiento ? ` • Vence ${m.mesVencimiento}/${m.anioVencimiento}` : ''}
-                </Text>
-                <Text style={estilos.detalle}>Titular/Alias: {m.titular}</Text>
-              </View>
-              <TouchableOpacity onPress={() => eliminar(m.idMetodoPago)}>
-                <Text style={estilos.eliminar}>Eliminar</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        ))
-      )}
-    </ScrollView>
+      <BarraNavegacionInferior rol={usuario?.rol} activa="MetodosPago" navigation={navigation} />
+    </View>
   );
 }
 
 const estilos = StyleSheet.create({
+  pantalla: {
+    flex: 1,
+    backgroundColor: COLORES.fondo
+  },
   contenedor: {
     padding: ESPACIADO.md,
-    backgroundColor: COLORES.fondo
+    flexGrow: 1
   },
   tarjeta: {
     backgroundColor: COLORES.tarjeta,
-    borderRadius: 12,
+    borderRadius: RADIOS.lg,
     padding: ESPACIADO.md,
     borderWidth: 1,
     borderColor: COLORES.borde,
-    marginBottom: 12
+    marginBottom: 12,
+    ...SOMBRAS.tarjeta
   },
   titulo: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     color: COLORES.texto,
     marginBottom: 10
   },
-  tituloLista: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: COLORES.texto,
-    marginVertical: 8
-  },
-  filaChips: {
+  fila: {
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: 12
+    gap: 10,
+    marginBottom: 10
   },
   chip: {
+    flex: 1,
     borderWidth: 1,
     borderColor: COLORES.borde,
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 7
+    borderRadius: RADIOS.sm,
+    paddingVertical: 9,
+    alignItems: 'center'
   },
   chipActivo: {
     backgroundColor: COLORES.primario,
     borderColor: COLORES.primario
   },
   textoChip: {
+    fontSize: 13,
     color: COLORES.texto,
-    fontSize: 13
+    fontWeight: '600'
   },
   textoChipActivo: {
     color: COLORES.blanco,
-    fontWeight: '700'
+    fontWeight: '800'
   },
-  fila: {
+  itemMetodo: {
     flexDirection: 'row',
-    gap: 8
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORES.borde
   },
-  col: {
-    flex: 1
-  },
-  filaEspacio: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center'
+  icoMetodo: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: COLORES.paypalSuave,
+    alignItems: 'center',
+    justifyContent: 'center'
   },
   resumen: {
-    fontSize: 15,
     fontWeight: '800',
+    fontSize: 14,
     color: COLORES.texto
   },
-  detalle: {
-    fontSize: 12,
-    color: COLORES.textoSecundario,
-    marginTop: 2
-  },
-  eliminar: {
-    color: COLORES.peligro,
-    fontWeight: '700',
-    fontSize: 13
+  texto: {
+    fontSize: 12.5,
+    color: COLORES.textoSecundario
   }
 });

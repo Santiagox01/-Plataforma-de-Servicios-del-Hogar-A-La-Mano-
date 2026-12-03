@@ -1,9 +1,15 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { buscarProfesionalesApi } from '../../api/profesionalesApi';
 import { useAuth } from '../../context/AuthContext';
-import { BotonPrimario, TarjetaAviso } from '../../components/ComponentesComunes';
-import { COLORES, ESPACIADO } from '../../theme/tema';
+import {
+  AvatarIniciales,
+  BadgeEstado,
+  BotonPrimario,
+  TarjetaAviso
+} from '../../components/ComponentesComunes';
+import { COLORES, ESPACIADO, RADIOS, SOMBRAS } from '../../theme/tema';
 
 export default function ResultadosScreen({ route, navigation }) {
   const { token } = useAuth();
@@ -16,7 +22,7 @@ export default function ResultadosScreen({ route, navigation }) {
     setError(null);
     setCargando(true);
     try {
-      const nuevoRadio = Math.round(datos.radioAplicadoKm * 2);
+      const nuevoRadio = Math.round((datos.radioAplicadoKm || 10) * 2);
       const nuevo = await buscarProfesionalesApi(token, {
         categoriaId: categoria.idCategoria,
         latitud,
@@ -33,9 +39,12 @@ export default function ResultadosScreen({ route, navigation }) {
 
   return (
     <ScrollView contentContainerStyle={estilos.contenedor}>
-      <Text style={estilos.encabezado}>
-        {categoria.nombre} • {datos.totalResultados} resultado(s) en {datos.radioAplicadoKm} km
-      </Text>
+      <View style={estilos.barraResumen}>
+        <Ionicons name="location" size={16} color={COLORES.primario} />
+        <Text style={estilos.encabezado}>
+          {categoria.nombre} • {datos.totalResultados} resultado(s) en {datos.radioAplicadoKm} km
+        </Text>
+      </View>
 
       {error ? <TarjetaAviso tipo="error" mensaje={error} /> : null}
 
@@ -43,7 +52,8 @@ export default function ResultadosScreen({ route, navigation }) {
         <View>
           <TarjetaAviso tipo="alerta" titulo="Sin resultados cercanos" mensaje={datos.mensajeSugerencia} />
           <BotonPrimario
-            titulo={`Ampliar búsqueda a ${Math.round(datos.radioAplicadoKm * 2)} km`}
+            titulo={`Ampliar búsqueda a ${Math.round((datos.radioAplicadoKm || 10) * 2)} km`}
+            icono="locate-outline"
             onPress={ampliarRadio}
             cargando={cargando}
           />
@@ -53,20 +63,29 @@ export default function ResultadosScreen({ route, navigation }) {
           <TouchableOpacity
             key={pro.idProfesional}
             style={estilos.tarjeta}
+            activeOpacity={0.85}
             onPress={() => navigation.navigate('PerfilProfesional', { idProfesional: pro.idProfesional })}
           >
-            <View style={estilos.filaSuperior}>
-              <Text style={estilos.nombre}>{pro.nombre}</Text>
-              <View style={estilos.sello}>
-                <Text style={estilos.textoSello}>{pro.selloVerificacion}</Text>
+            <View style={estilos.filaTop}>
+              <AvatarIniciales nombre={pro.nombre} tamano={50} verificado />
+              <View style={{ flex: 1 }}>
+                <View style={estilos.filaSuperior}>
+                  <Text style={estilos.nombre}>{pro.nombre}</Text>
+                  <BadgeEstado estado="VERIFICADO" texto={pro.selloVerificacion || 'Verificado'} />
+                </View>
+                <Text style={estilos.ubicacion}>{pro.ubicacion} • {pro.distanciaKm} km</Text>
+                <View style={estilos.filaInferior}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Ionicons name="star" size={14} color="#F59E0B" />
+                    <Text style={estilos.calificacion}>
+                      {Number(pro.calificacionPromedio || 0).toFixed(1)} ({pro.totalResenas} reseñas)
+                    </Text>
+                  </View>
+                  {pro.tarifaBase ? (
+                    <Text style={estilos.tarifa}>Desde ${Number(pro.tarifaBase).toLocaleString('es-CO')}</Text>
+                  ) : null}
+                </View>
               </View>
-            </View>
-            <Text style={estilos.ubicacion}>{pro.ubicacion} • {pro.distanciaKm} km</Text>
-            <View style={estilos.filaInferior}>
-              <Text style={estilos.calificacion}>★ {pro.calificacionPromedio.toFixed(1)} ({pro.totalResenas} reseñas)</Text>
-              {pro.tarifaBase ? (
-                <Text style={estilos.tarifa}>Base: ${Number(pro.tarifaBase).toLocaleString('es-CO')}</Text>
-              ) : null}
             </View>
           </TouchableOpacity>
         ))
@@ -81,59 +100,62 @@ const estilos = StyleSheet.create({
     backgroundColor: COLORES.fondo,
     flexGrow: 1
   },
-  encabezado: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORES.textoSecundario,
+  barraResumen: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     marginBottom: 12
+  },
+  encabezado: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORES.textoSecundario
   },
   tarjeta: {
     backgroundColor: COLORES.tarjeta,
-    borderRadius: 12,
+    borderRadius: RADIOS.lg,
     padding: ESPACIADO.md,
     borderWidth: 1,
     borderColor: COLORES.borde,
-    marginBottom: 12
+    marginBottom: 12,
+    ...SOMBRAS.tarjeta
+  },
+  filaTop: {
+    flexDirection: 'row',
+    gap: 12,
+    alignItems: 'center'
   },
   filaSuperior: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center'
+    alignItems: 'center',
+    gap: 6
   },
   nombre: {
     fontSize: 16,
-    fontWeight: '700',
-    color: COLORES.texto
-  },
-  sello: {
-    backgroundColor: COLORES.exitoFondo,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12
-  },
-  textoSello: {
-    color: COLORES.exito,
-    fontSize: 12,
-    fontWeight: '700'
+    fontWeight: '800',
+    color: COLORES.texto,
+    flex: 1
   },
   ubicacion: {
     color: COLORES.textoSecundario,
-    fontSize: 13,
-    marginTop: 4
+    fontSize: 12.5,
+    marginTop: 2
   },
   filaInferior: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 10
+    alignItems: 'center',
+    marginTop: 8
   },
   calificacion: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
     color: COLORES.texto
   },
   tarifa: {
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '800',
     color: COLORES.primario
   }
 });

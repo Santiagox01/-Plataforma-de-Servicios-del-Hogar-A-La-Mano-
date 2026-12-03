@@ -1,11 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import { obtenerCotizacionApi } from '../../api/tarifasApi';
 import { crearSolicitudApi } from '../../api/solicitudesApi';
 import { useAuth } from '../../context/AuthContext';
-import { BotonPrimario, CampoTexto, TarjetaAviso } from '../../components/ComponentesComunes';
-import { COLORES, ESPACIADO } from '../../theme/tema';
+import {
+  AvatarIniciales,
+  BotonPrimario,
+  CampoTexto,
+  TarjetaAviso,
+  obtenerMetaCategoria
+} from '../../components/ComponentesComunes';
+import { COLORES, ESPACIADO, RADIOS, SOMBRAS } from '../../theme/tema';
 
 export default function CrearSolicitudScreen({ route, navigation }) {
   const { token } = useAuth();
@@ -31,6 +38,10 @@ export default function CrearSolicitudScreen({ route, navigation }) {
   }, [servicioSeleccionado, esUrgente, token]);
 
   async function agregarFoto() {
+    if (fotos.length >= 3) {
+      setError('Puedes adjuntar máximo 3 fotografías por solicitud.');
+      return;
+    }
     const res = await DocumentPicker.getDocumentAsync({
       type: ['image/jpeg', 'image/png'],
       copyToCacheDirectory: true
@@ -63,73 +74,117 @@ export default function CrearSolicitudScreen({ route, navigation }) {
     }
   }
 
+  const totalInformativo = cotizacion
+    ? Number(cotizacion.precioEstimado || 0) + Number(cotizacion.tasaGarantiaInformativa || 0)
+    : null;
+
   return (
     <ScrollView contentContainerStyle={estilos.contenedor}>
-      <Text style={estilos.tituloPro}>Solicitar servicio a {nombreProfesional}</Text>
+      <View style={estilos.headerPro}>
+        <AvatarIniciales nombre={nombreProfesional} tamano={46} verificado />
+        <View style={{ flex: 1 }}>
+          <Text style={estilos.lblPara}>Nueva solicitud para</Text>
+          <Text style={estilos.tituloPro}>{nombreProfesional}</Text>
+        </View>
+      </View>
 
       {error ? <TarjetaAviso tipo="error" mensaje={error} /> : null}
 
       <View style={estilos.tarjeta}>
-        <Text style={estilos.etiqueta}>Categoría del servicio</Text>
+        <Text style={estilos.etiqueta}>1. Categoría del servicio</Text>
         <View style={estilos.filaChips}>
           {servicios.map((srv) => {
             const activo = servicioSeleccionado?.idServicio === srv.idServicio;
+            const meta = obtenerMetaCategoria(srv.nombreCategoria);
             return (
               <TouchableOpacity
                 key={srv.idServicio}
                 style={[estilos.chip, activo && estilos.chipActivo]}
                 onPress={() => setServicioSeleccionado(srv)}
+                activeOpacity={0.8}
               >
-                <Text style={[estilos.textoChip, activo && estilos.textoChipActivo]}>{srv.nombreCategoria}</Text>
+                <Ionicons
+                  name={meta.icono}
+                  size={15}
+                  color={activo ? COLORES.blanco : meta.color}
+                />
+                <Text style={[estilos.textoChip, activo && estilos.textoChipActivo]}>
+                  {srv.nombreCategoria}
+                </Text>
               </TouchableOpacity>
             );
           })}
         </View>
 
         <CampoTexto
-          etiqueta="Descripción del problema"
+          etiqueta="2. ¿Qué daño necesitas reparar?"
           valor={descripcion}
           onChangeText={setDescripcion}
-          placeholder="Describe qué necesitas reparar o revisar..."
+          placeholder="Ej. Cortocircuito en toma de cocina con olor a quemado..."
           multiline
+          icono="document-text-outline"
         />
 
-        <View style={estilos.filaSwitch}>
-          <View style={{ flex: 1 }}>
-            <Text style={estilos.etiquetaSwitch}>¿Requiere atención urgente?</Text>
-            <Text style={estilos.subSwitch}>Se recalcula el precio estimado al instante en el servidor</Text>
+        <View style={[estilos.cajaUrgencia, esUrgente && estilos.cajaUrgenciaActiva]}>
+          <View style={estilos.icoRayo}>
+            <Ionicons name="flash" size={18} color={COLORES.primario} />
           </View>
-          <Switch value={esUrgente} onValueChange={setEsUrgente} />
+          <View style={{ flex: 1 }}>
+            <Text style={estilos.etiquetaSwitch}>Servicio de Urgencia (+30%)</Text>
+            <Text style={estilos.subSwitch}>Atención prioritaria acotada al tope máximo</Text>
+          </View>
+          <Switch
+            value={esUrgente}
+            onValueChange={setEsUrgente}
+            trackColor={{ false: '#CBD5E1', true: COLORES.primarioBorde }}
+            thumbColor={esUrgente ? COLORES.primario : '#F8FAFC'}
+          />
         </View>
       </View>
 
-      <View style={estilos.tarjeta}>
-        <Text style={estilos.etiqueta}>Cotización en vivo</Text>
+      <View style={estilos.cardCotizacion}>
+        <View style={estilos.cotizacionHead}>
+          <Ionicons name="shield-checkmark" size={16} color={COLORES.paypalOscuro} />
+          <Text style={estilos.cotizacionTag}>DESGLOSE DE COTIZACIÓN EN VIVO</Text>
+        </View>
         {errorCotizacion ? (
           <TarjetaAviso tipo="alerta" mensaje={errorCotizacion} />
         ) : cotizacion ? (
           <View>
-            <Text style={estilos.precioEstimado}>
-              Precio estimado: ${Number(cotizacion.precioEstimado).toLocaleString('es-CO')} COP
-            </Text>
+            <View style={estilos.filaLinea}>
+              <Text style={estilos.lineaTxt}>Tarifa estimada profesional</Text>
+              <Text style={estilos.lineaVal}>${Number(cotizacion.precioEstimado).toLocaleString('es-CO')} COP</Text>
+            </View>
+            <View style={estilos.filaLinea}>
+              <Text style={estilos.lineaTxt}>Garantía A La Mano (al pagar)</Text>
+              <Text style={estilos.lineaVal}>${Number(cotizacion.tasaGarantiaInformativa).toLocaleString('es-CO')} COP</Text>
+            </View>
+            <View style={estilos.divisor} />
+            <View style={estilos.filaLinea}>
+              <Text style={estilos.totalTxt}>Total estimado en custodia</Text>
+              <Text style={estilos.totalVal}>${Number(totalInformativo).toLocaleString('es-CO')} COP</Text>
+            </View>
             <Text style={estilos.detalle}>{cotizacion.detalleCalculo}</Text>
             <Text style={estilos.detalle}>
-              Rango configurado: ${Number(cotizacion.precioMin).toLocaleString('es-CO')} - ${Number(cotizacion.precioMax).toLocaleString('es-CO')}
-            </Text>
-            <Text style={estilos.detalle}>
-              Tasa de garantía (al pagar): ${Number(cotizacion.tasaGarantiaInformativa).toLocaleString('es-CO')} COP
+              Rango configurado: ${Number(cotizacion.precioMin).toLocaleString('es-CO')} – ${Number(cotizacion.precioMax).toLocaleString('es-CO')} COP
             </Text>
           </View>
         ) : (
-          <Text style={estilos.detalle}>Calculando cotización...</Text>
+          <Text style={estilos.detalle}>Calculando cotización desde el servidor...</Text>
         )}
       </View>
 
       <View style={estilos.tarjeta}>
-        <Text style={estilos.etiqueta}>Fotografías del problema (opcional, máx. 3)</Text>
-        <BotonPrimario titulo={`Adjuntar foto (${fotos.length}/3)`} variante="contorno" onPress={agregarFoto} />
+        <Text style={estilos.etiqueta}>3. Evidencia fotográfica (opcional, máx. 3)</Text>
+        <BotonPrimario
+          titulo={`Adjuntar foto del daño (${fotos.length}/3)`}
+          icono="camera-outline"
+          variante="contorno"
+          onPress={agregarFoto}
+        />
         {fotos.map((f, idx) => (
           <View key={idx} style={estilos.filaFoto}>
+            <Ionicons name="image-outline" size={16} color={COLORES.textoSecundario} />
             <Text style={estilos.nombreFoto} numberOfLines={1}>{f.name || `Foto ${idx + 1}`}</Text>
             <TouchableOpacity onPress={() => quitarFoto(idx)}>
               <Text style={estilos.quitar}>Quitar</Text>
@@ -138,7 +193,12 @@ export default function CrearSolicitudScreen({ route, navigation }) {
         ))}
       </View>
 
-      <BotonPrimario titulo="Enviar solicitud" onPress={enviarSolicitud} cargando={cargando} />
+      <BotonPrimario
+        titulo="Enviar solicitud al profesional"
+        icono="send"
+        onPress={enviarSolicitud}
+        cargando={cargando}
+      />
     </ScrollView>
   );
 }
@@ -146,95 +206,180 @@ export default function CrearSolicitudScreen({ route, navigation }) {
 const estilos = StyleSheet.create({
   contenedor: {
     padding: ESPACIADO.md,
-    backgroundColor: COLORES.fondo
+    backgroundColor: COLORES.fondo,
+    paddingBottom: 28
+  },
+  headerPro: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORES.tarjeta,
+    borderRadius: RADIOS.lg,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORES.borde,
+    marginBottom: 12,
+    ...SOMBRAS.tarjeta
+  },
+  lblPara: {
+    fontSize: 11.5,
+    color: COLORES.textoSecundario,
+    fontWeight: '600'
   },
   tituloPro: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
-    color: COLORES.texto,
-    marginBottom: 12
+    color: COLORES.texto
   },
   tarjeta: {
     backgroundColor: COLORES.tarjeta,
-    borderRadius: 12,
+    borderRadius: RADIOS.lg,
     padding: ESPACIADO.md,
     borderWidth: 1,
     borderColor: COLORES.borde,
-    marginBottom: 12
+    marginBottom: 12,
+    ...SOMBRAS.tarjeta
   },
   etiqueta: {
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 13.5,
+    fontWeight: '800',
     color: COLORES.texto,
-    marginBottom: 8
+    marginBottom: 10
   },
   filaChips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 12
+    marginBottom: 14
   },
   chip: {
-    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1.2,
     borderColor: COLORES.borde,
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 6
+    backgroundColor: COLORES.superficie,
+    borderRadius: RADIOS.pill,
+    paddingHorizontal: 13,
+    paddingVertical: 7
   },
   chipActivo: {
     backgroundColor: COLORES.primario,
     borderColor: COLORES.primario
   },
   textoChip: {
+    fontSize: 13,
     color: COLORES.texto,
-    fontSize: 13
+    fontWeight: '700'
   },
   textoChipActivo: {
     color: COLORES.blanco,
-    fontWeight: '700'
+    fontWeight: '800'
   },
-  filaSwitch: {
+  cajaUrgencia: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 6
+    gap: 10,
+    backgroundColor: COLORES.superficie,
+    borderWidth: 1,
+    borderColor: COLORES.borde,
+    borderRadius: RADIOS.md,
+    padding: 12,
+    marginTop: 4
+  },
+  cajaUrgenciaActiva: {
+    backgroundColor: COLORES.primarioSuave,
+    borderColor: COLORES.primarioBorde
+  },
+  icoRayo: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFE4E6',
+    alignItems: 'center',
+    justifyContent: 'center'
   },
   etiquetaSwitch: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORES.texto
+  },
+  subSwitch: {
+    fontSize: 11.5,
+    color: COLORES.textoSecundario
+  },
+  cardCotizacion: {
+    backgroundColor: COLORES.tarjeta,
+    borderRadius: RADIOS.lg,
+    padding: ESPACIADO.md,
+    borderWidth: 1.5,
+    borderColor: COLORES.paypalBorde,
+    marginBottom: 12,
+    ...SOMBRAS.tarjeta
+  },
+  cotizacionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 10
+  },
+  cotizacionTag: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: COLORES.paypalOscuro,
+    letterSpacing: 0.4
+  },
+  filaLinea: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 5
+  },
+  lineaTxt: {
+    fontSize: 13,
+    color: COLORES.textoSecundario
+  },
+  lineaVal: {
     fontSize: 14,
     fontWeight: '700',
     color: COLORES.texto
   },
-  subSwitch: {
-    fontSize: 12,
-    color: COLORES.textoSecundario
+  divisor: {
+    height: 1,
+    backgroundColor: COLORES.borde,
+    marginVertical: 9
   },
-  precioEstimado: {
-    fontSize: 20,
+  totalTxt: {
+    fontSize: 15,
     fontWeight: '800',
-    color: COLORES.primario,
-    marginBottom: 6
+    color: COLORES.texto
+  },
+  totalVal: {
+    fontSize: 19,
+    fontWeight: '900',
+    color: COLORES.primario
   },
   detalle: {
-    fontSize: 13,
+    fontSize: 12,
     color: COLORES.textoSecundario,
-    marginTop: 2
+    marginTop: 6
   },
   filaFoto: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 6,
+    gap: 8,
+    paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: COLORES.borde
   },
   nombreFoto: {
     flex: 1,
-    fontSize: 13,
-    color: COLORES.texto
+    color: COLORES.texto,
+    fontSize: 13
   },
   quitar: {
     color: COLORES.peligro,
     fontWeight: '700',
-    marginLeft: 10
+    fontSize: 13
   }
 });

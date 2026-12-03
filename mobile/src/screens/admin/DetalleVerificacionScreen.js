@@ -1,99 +1,218 @@
 import React, { useEffect, useState } from 'react';
-import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import {
   aprobarProfesionalApi,
   obtenerUrlsDocumentosApi,
   rechazarProfesionalApi
 } from '../../api/adminApi';
 import { useAuth } from '../../context/AuthContext';
-import { BotonPrimario, CampoTexto, TarjetaAviso } from '../../components/ComponentesComunes';
-import { COLORES, ESPACIADO } from '../../theme/tema';
+import {
+  AvatarIniciales,
+  BadgeEstado,
+  BotonPrimario,
+  CampoTexto,
+  TarjetaAviso,
+  obtenerMetaCategoria
+} from '../../components/ComponentesComunes';
+import { COLORES, ESPACIADO, RADIOS, SOMBRAS } from '../../theme/tema';
 
-export default function DetalleVerificacionScreen({ route, navigation }) {
+export default function DetalleVerificacionScreen({ navigation, route }) {
   const { token } = useAuth();
   const { profesional } = route.params;
   const [urls, setUrls] = useState(null);
+  const [cargandoDocs, setCargandoDocs] = useState(false);
   const [motivoRechazo, setMotivoRechazo] = useState('');
-  const [cargando, setCargando] = useState(false);
+  const [procesando, setProcesando] = useState(false);
+  const [decisionFinal, setDecisionFinal] = useState(null);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
-    obtenerUrlsDocumentosApi(token, profesional.idProfesional)
-      .then(setUrls)
-      .catch((e) => setError(e.mensaje || 'No se pudieron generar las URLs temporales.'));
-  }, [profesional.idProfesional, token]);
-
-  async function aprobar() {
+  async function cargarDocumentos() {
+    setCargandoDocs(true);
     setError(null);
-    setCargando(true);
     try {
-      await aprobarProfesionalApi(token, profesional.idProfesional);
-      navigation.goBack();
+      const resp = await obtenerUrlsDocumentosApi(token, profesional.idProfesional);
+      setUrls(resp);
     } catch (e) {
-      setError(e.mensaje || 'No fue posible aprobar el profesional.');
+      setError(e.mensaje || 'No se pudieron generar las URLs firmadas.');
     } finally {
-      setCargando(false);
+      setCargandoDocs(false);
     }
   }
 
-  async function rechazar() {
+  useEffect(() => {
+    cargarDocumentos();
+  }, [profesional.idProfesional]);
+
+  async function manejarAprobacion() {
+    setProcesando(true);
     setError(null);
-    setCargando(true);
     try {
-      await rechazarProfesionalApi(token, profesional.idProfesional, motivoRechazo);
-      navigation.goBack();
+      await aprobarProfesionalApi(token, profesional.idProfesional);
+      setDecisionFinal('APROBADO');
+      Alert.alert(
+        'Profesional aprobado',
+        `${profesional.nombre} ya está verificado y visible en el catálogo para recibir solicitudes.`
+      );
     } catch (e) {
-      setError(e.mensaje || 'Debes indicar un motivo para rechazar.');
+      setError(e.mensaje || 'No se pudo aprobar la solicitud.');
     } finally {
-      setCargando(false);
+      setProcesando(false);
+    }
+  }
+
+  async function manejarRechazo() {
+    if (!motivoRechazo.trim()) {
+      setError('Debes indicar el motivo del rechazo para notificar al solicitante.');
+      return;
+    }
+    setProcesando(true);
+    setError(null);
+    try {
+      await rechazarProfesionalApi(token, profesional.idProfesional, motivoRechazo.trim());
+      setDecisionFinal('RECHAZADO');
+      Alert.alert(
+        'Solicitud rechazada',
+        `Se notificó a ${profesional.nombre} para corregir y recargar sus documentos.`
+      );
+    } catch (e) {
+      setError(e.mensaje || 'No se pudo rechazar la solicitud.');
+    } finally {
+      setProcesando(false);
     }
   }
 
   return (
     <ScrollView contentContainerStyle={estilos.contenedor}>
+      <View style={estilos.tarjetaHero}>
+        <View style={estilos.filaPerfil}>
+          <AvatarIniciales nombre={profesional.nombre} tamano={56} verificado={decisionFinal === 'APROBADO'} />
+          <View style={{ flex: 1 }}>
+            <Text style={estilos.nombre}>{profesional.nombre}</Text>
+            <Text style={estilos.metaTxt}>{profesional.correo}</Text>
+            <Text style={estilos.metaTxt}>Tel. {profesional.celular} • {profesional.ubicacion}</Text>
+          </View>
+        </View>
+
+        <View style={estilos.filaEstado}>
+          <BadgeEstado
+            estado={decisionFinal === 'APROBADO' ? 'VERIFICADO' : decisionFinal === 'RECHAZADO' ? 'RECHAZADO' : 'PENDIENTE_VERIFICACION'}
+            texto={decisionFinal === 'APROBADO' ? 'Verificado' : decisionFinal === 'RECHAZADO' ? 'Rechazado' : 'Pendiente de revisión'}
+          />
+          <Text style={estilos.fechaTxt}>
+            ID #{profesional.idProfesional} • {profesional.cantidadCertificaciones || 0} cert.
+          </Text>
+        </View>
+
+        {profesional.categorias?.length > 0 ? (
+          <View style={estilos.filaCats}>
+            {profesional.categorias.map((cat, idx) => {
+              const meta = obtenerMetaCategoria(cat);
+              return (
+                <View key={`${cat}-${idx}`} style={[estilos.catChip, { backgroundColor: meta.fondo }]}>
+                  <Ionicons name={meta.icono} size={13} color={meta.color} />
+                  <Text style={[estilos.catChipTxt, { color: meta.color }]}>{cat}</Text>
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+      </View>
+
       {error ? <TarjetaAviso tipo="error" mensaje={error} /> : null}
 
-      <View style={estilos.tarjeta}>
-        <Text style={estilos.nombre}>{profesional.nombre}</Text>
-        <Text style={estilos.detalle}>{profesional.correo} • {profesional.celular}</Text>
-        <Text style={estilos.detalle}>Ubicación: {profesional.ubicacion}</Text>
-        <Text style={estilos.detalle}>Oficios: {(profesional.categorias || []).join(', ')}</Text>
-      </View>
+      {decisionFinal ? (
+        <View style={{ marginBottom: 12 }}>
+          <TarjetaAviso
+            tipo={decisionFinal === 'APROBADO' ? 'exito' : 'alerta'}
+            titulo={decisionFinal === 'APROBADO' ? 'Verificación aprobada' : 'Solicitud rechazada'}
+            mensaje={
+              decisionFinal === 'APROBADO'
+                ? 'El profesional quedó habilitado y visible en el marketplace.'
+                : `Motivo enviado: ${motivoRechazo.trim()}`
+            }
+          />
+          <BotonPrimario
+            titulo="Volver a cola de verificación"
+            icono="arrow-back"
+            variante="secundario"
+            onPress={() => navigation.goBack()}
+          />
+        </View>
+      ) : null}
 
       <View style={estilos.tarjeta}>
-        <Text style={estilos.titulo}>Revisión documental (enlace temporal seguro)</Text>
-        {urls ? (
+        <View style={estilos.headerSeccion}>
+          <Ionicons name="lock-closed" size={18} color={COLORES.paypalOscuro} />
+          <Text style={estilos.subtitulo}>Expediente en Supabase Storage</Text>
+        </View>
+        <Text style={estilos.notaSeguridad}>
+          {urls?.expiraEnSegundos
+            ? `URLs firmadas temporales válidas por ${urls.expiraEnSegundos} s para proteger los datos de identidad.`
+            : 'Los documentos se almacenan cifrados fuera de la base de datos principal.'}
+        </Text>
+
+        {cargandoDocs ? (
+          <ActivityIndicator color={COLORES.primario} style={{ marginVertical: 14 }} />
+        ) : urls ? (
           <View>
             <BotonPrimario
-              titulo="Ver documento de identidad (inline)"
-              variante="contorno"
+              titulo="Abrir documento de identidad"
+              icono="id-card-outline"
+              variante="paypal"
               onPress={() => Linking.openURL(urls.urlDocumentoIdentidad)}
             />
-            {urls.urlsCertificaciones?.map((u, idx) => (
+            {urls.urlsCertificaciones?.map((url, idx) => (
               <BotonPrimario
                 key={idx}
-                titulo={`Ver certificación #${idx + 1}`}
+                titulo={`Ver certificación técnica #${idx + 1}`}
+                icono="ribbon-outline"
                 variante="contorno"
-                onPress={() => Linking.openURL(u)}
+                compacto
+                onPress={() => Linking.openURL(url)}
               />
             ))}
+            <BotonPrimario
+              titulo="Renovar enlaces firmados"
+              icono="refresh"
+              variante="suave"
+              compacto
+              onPress={cargarDocumentos}
+            />
           </View>
-        ) : (
-          <Text style={estilos.detalle}>Cargando enlace temporal...</Text>
-        )}
+        ) : null}
       </View>
 
-      <View style={estilos.tarjeta}>
-        <BotonPrimario titulo="Aprobar profesional" variante="exito" onPress={aprobar} cargando={cargando} />
-        <CampoTexto
-          etiqueta="Motivo (obligatorio solo si rechazas)"
-          valor={motivoRechazo}
-          onChangeText={setMotivoRechazo}
-          placeholder="Ej. Documento ilegible o incompleto"
-          multiline
-        />
-        <BotonPrimario titulo="Rechazar verificación" variante="peligro" onPress={rechazar} cargando={cargando} />
-      </View>
+      {!decisionFinal ? (
+        <View style={estilos.tarjeta}>
+          <Text style={estilos.subtitulo}>Decisión de validación</Text>
+          <BotonPrimario
+            titulo="Aprobar profesional y habilitar catálogo"
+            icono="checkmark-circle"
+            variante="exito"
+            onPress={manejarAprobacion}
+            cargando={procesando}
+          />
+
+          <View style={estilos.separador} />
+
+          <CampoTexto
+            etiqueta="Motivo de rechazo (si la documentación no cumple)"
+            icono="alert-circle-outline"
+            valor={motivoRechazo}
+            onChangeText={setMotivoRechazo}
+            placeholder="Ej. Cédula borrosa o certificado vencido"
+            multiline
+          />
+          <BotonPrimario
+            titulo="Rechazar solicitud"
+            icono="close-circle"
+            variante="peligro"
+            onPress={manejarRechazo}
+            cargando={procesando}
+          />
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -101,30 +220,91 @@ export default function DetalleVerificacionScreen({ route, navigation }) {
 const estilos = StyleSheet.create({
   contenedor: {
     padding: ESPACIADO.md,
+    paddingBottom: 32,
     backgroundColor: COLORES.fondo
   },
-  tarjeta: {
+  tarjetaHero: {
     backgroundColor: COLORES.tarjeta,
-    borderRadius: 12,
+    borderRadius: RADIOS.lg,
     padding: ESPACIADO.md,
     borderWidth: 1,
     borderColor: COLORES.borde,
-    marginBottom: 12
+    marginBottom: 12,
+    ...SOMBRAS.tarjeta
+  },
+  filaPerfil: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12
   },
   nombre: {
     fontSize: 18,
+    fontWeight: '900',
+    color: COLORES.texto
+  },
+  metaTxt: {
+    fontSize: 12.5,
+    color: COLORES.textoSecundario,
+    marginTop: 2
+  },
+  filaEstado: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 12
+  },
+  fechaTxt: {
+    fontSize: 12,
+    color: COLORES.textoTenue,
+    fontWeight: '600'
+  },
+  filaCats: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 12
+  },
+  catChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: RADIOS.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 5
+  },
+  catChipTxt: {
+    fontSize: 12,
+    fontWeight: '700'
+  },
+  tarjeta: {
+    backgroundColor: COLORES.tarjeta,
+    borderRadius: RADIOS.lg,
+    padding: ESPACIADO.md,
+    borderWidth: 1,
+    borderColor: COLORES.borde,
+    marginBottom: 12,
+    ...SOMBRAS.tarjeta
+  },
+  headerSeccion: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginBottom: 6
+  },
+  subtitulo: {
+    fontSize: 15,
     fontWeight: '800',
     color: COLORES.texto
   },
-  titulo: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORES.texto,
-    marginBottom: 8
-  },
-  detalle: {
-    fontSize: 13,
+  notaSeguridad: {
+    fontSize: 12.5,
     color: COLORES.textoSecundario,
-    marginTop: 4
+    lineHeight: 18,
+    marginBottom: 10
+  },
+  separador: {
+    height: 1,
+    backgroundColor: COLORES.borde,
+    marginVertical: 14
   }
 });

@@ -25,7 +25,8 @@
     "plugins": [
       "expo-location",
       "expo-document-picker",
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-status-bar"
     ]
   }
 }

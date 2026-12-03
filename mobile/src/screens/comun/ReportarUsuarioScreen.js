@@ -1,92 +1,133 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { crearReporteApi, listarMotivosReporteApi } from '../../api/moderacionApi';
 import { useAuth } from '../../context/AuthContext';
 import { BotonPrimario, CampoTexto, TarjetaAviso } from '../../components/ComponentesComunes';
-import { COLORES, ESPACIADO } from '../../theme/tema';
+import { COLORES, ESPACIADO, RADIOS, SOMBRAS } from '../../theme/tema';
 
-export default function ReportarUsuarioScreen({ route, navigation }) {
+export default function ReportarUsuarioScreen({ navigation, route }) {
   const { token } = useAuth();
   const { idSolicitud, nombreContraparte } = route.params;
   const [motivos, setMotivos] = useState([]);
-  const [motivoSeleccionado, setMotivoSeleccionado] = useState(null);
+  const [cargandoMotivos, setCargandoMotivos] = useState(true);
+  const [motivoSeleccionado, setMotivoSeleccionado] = useState('');
   const [descripcion, setDescripcion] = useState('');
-  const [cargando, setCargando] = useState(false);
+  const [procesando, setProcesando] = useState(false);
+  const [reporteCreado, setReporteCreado] = useState(null);
   const [error, setError] = useState(null);
-  const [creado, setCreado] = useState(null);
 
   useEffect(() => {
+    setCargandoMotivos(true);
     listarMotivosReporteApi(token)
       .then((lista) => {
         setMotivos(lista || []);
-        if (lista?.length) {
-          setMotivoSeleccionado(lista[0].codigo);
-        }
+        if (lista?.length) setMotivoSeleccionado(lista[0].codigo);
       })
-      .catch((e) => setError(e.mensaje || 'No se pudieron cargar los motivos de reporte.'));
+      .catch((e) => setError(e.mensaje || 'No se pudieron cargar los motivos de reporte.'))
+      .finally(() => setCargandoMotivos(false));
   }, [token]);
 
   async function enviar() {
+    if (!motivoSeleccionado) {
+      setError('Selecciona un motivo para continuar.');
+      return;
+    }
+    setProcesando(true);
     setError(null);
-    setCargando(true);
     try {
       const resp = await crearReporteApi(token, {
         idSolicitud,
         motivo: motivoSeleccionado,
-        descripcion
+        descripcion: descripcion.trim()
       });
-      setCreado(resp);
+      setReporteCreado(resp);
     } catch (e) {
-      setError(e.mensaje || 'No se pudo enviar el reporte.');
+      setError(e.mensaje || 'No se pudo registrar el reporte.');
     } finally {
-      setCargando(false);
+      setProcesando(false);
     }
   }
 
   return (
     <ScrollView contentContainerStyle={estilos.contenedor}>
+      <TarjetaAviso
+        tipo="alerta"
+        titulo="Moderación y custodia PayPal"
+        mensaje={`Reporte confidencial sobre ${nombreContraparte || 'la contraparte'} (Solicitud #${idSolicitud}). Si el pago está en estado RETENIDO, la liberación queda congelada hasta revisión administrativa.`}
+      />
+
       {error ? <TarjetaAviso tipo="error" mensaje={error} /> : null}
 
-      {creado ? (
+      {reporteCreado ? (
         <View style={estilos.tarjeta}>
-          <TarjetaAviso
-            tipo="exito"
-            titulo={`Reporte #${creado.idReporte} enviado`}
-            mensaje="Tu identidad se mantiene confidencial para el reportado. El caso ingresó a la cola de moderación."
+          <View style={estilos.okHeader}>
+            <Ionicons name="shield-checkmark" size={26} color={COLORES.exito} />
+            <Text style={estilos.okTitulo}>Reporte #{reporteCreado.idReporte} registrado</Text>
+          </View>
+          <Text style={estilos.okTexto}>
+            {reporteCreado.esPrioritario
+              ? 'El caso fue clasificado como PRIORITARIO para atención rápida del equipo.'
+              : 'Nuestro equipo administrativo revisará la evidencia y notificará la resolución.'}
+          </Text>
+          {reporteCreado.tienePagoRetenido ? (
+            <TarjetaAviso
+              tipo="paypal"
+              titulo="Fondos protegidos en custodia"
+              mensaje="El dinero permanece retenido hasta la decisión final del administrador."
+            />
+          ) : null}
+          <BotonPrimario
+            titulo="Volver a la solicitud"
+            icono="arrow-back"
+            variante="secundario"
+            onPress={() => navigation.goBack()}
           />
-          <BotonPrimario titulo="Volver a la solicitud" onPress={() => navigation.goBack()} />
         </View>
       ) : (
         <View style={estilos.tarjeta}>
-          <Text style={estilos.titulo}>
-            Reportar sobre solicitud #{idSolicitud}
-            {nombreContraparte ? ` (${nombreContraparte})` : ''}
-          </Text>
-          <Text style={estilos.etiqueta}>Selecciona el motivo</Text>
-          <View style={estilos.filaChips}>
-            {motivos.map((m) => {
-              const activo = motivoSeleccionado === m.codigo;
-              return (
-                <TouchableOpacity
-                  key={m.codigo}
-                  style={[estilos.chip, activo && estilos.chipActivo]}
-                  onPress={() => setMotivoSeleccionado(m.codigo)}
-                >
-                  <Text style={[estilos.textoChip, activo && estilos.textoChipActivo]}>{m.etiqueta}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+          <Text style={estilos.subtitulo}>Selecciona el motivo del reporte</Text>
+          {cargandoMotivos ? (
+            <ActivityIndicator color={COLORES.primario} style={{ marginVertical: 16 }} />
+          ) : (
+            <View style={{ gap: 8, marginBottom: 14 }}>
+              {motivos.map((m) => {
+                const activo = motivoSeleccionado === m.codigo;
+                return (
+                  <TouchableOpacity
+                    key={m.codigo}
+                    activeOpacity={0.85}
+                    style={[estilos.opcionMotivo, activo && estilos.opcionMotivoActiva]}
+                    onPress={() => setMotivoSeleccionado(m.codigo)}
+                  >
+                    <Ionicons
+                      name={activo ? 'radio-button-on' : 'radio-button-off'}
+                      size={20}
+                      color={activo ? COLORES.primario : COLORES.textoTenue}
+                    />
+                    <Text style={[estilos.opcionTxt, activo && estilos.opcionTxtActiva]}>{m.etiqueta}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
 
           <CampoTexto
-            etiqueta="Describe lo ocurrido"
+            etiqueta="Describe los hechos con detalle"
+            icono="document-text-outline"
             valor={descripcion}
             onChangeText={setDescripcion}
-            placeholder="Explica los hechos con el mayor detalle posible..."
+            placeholder="Explica lo sucedido (fechas, acuerdos o inconvenientes)"
             multiline
           />
 
-          <BotonPrimario titulo="Enviar reporte a moderación" variante="peligro" onPress={enviar} cargando={cargando} />
+          <BotonPrimario
+            titulo="Enviar reporte a moderación"
+            icono="flag"
+            variante="peligro"
+            onPress={enviar}
+            cargando={procesando}
+          />
         </View>
       )}
     </ScrollView>
@@ -96,48 +137,62 @@ export default function ReportarUsuarioScreen({ route, navigation }) {
 const estilos = StyleSheet.create({
   contenedor: {
     padding: ESPACIADO.md,
+    paddingBottom: 32,
     backgroundColor: COLORES.fondo
   },
   tarjeta: {
     backgroundColor: COLORES.tarjeta,
-    borderRadius: 12,
+    borderRadius: RADIOS.lg,
     padding: ESPACIADO.md,
     borderWidth: 1,
-    borderColor: COLORES.borde
+    borderColor: COLORES.borde,
+    ...SOMBRAS.tarjeta
   },
-  titulo: {
-    fontSize: 16,
+  subtitulo: {
+    fontSize: 15,
     fontWeight: '800',
     color: COLORES.texto,
-    marginBottom: 12
+    marginBottom: 10
   },
-  etiqueta: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORES.texto,
-    marginBottom: 8
-  },
-  filaChips: {
-    gap: 8,
-    marginBottom: 12
-  },
-  chip: {
+  opcionMotivo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     borderWidth: 1,
     borderColor: COLORES.borde,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9
+    backgroundColor: COLORES.superficie,
+    borderRadius: RADIOS.md,
+    padding: 12
   },
-  chipActivo: {
-    backgroundColor: COLORES.primario,
-    borderColor: COLORES.primario
+  opcionMotivoActiva: {
+    borderColor: COLORES.primario,
+    backgroundColor: COLORES.primarioSuave
   },
-  textoChip: {
+  opcionTxt: {
+    flex: 1,
+    fontSize: 13.5,
     color: COLORES.texto,
-    fontSize: 13
+    fontWeight: '500'
   },
-  textoChipActivo: {
-    color: COLORES.blanco,
-    fontWeight: '700'
+  opcionTxtActiva: {
+    fontWeight: '800',
+    color: COLORES.primarioOscuro
+  },
+  okHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 8
+  },
+  okTitulo: {
+    fontSize: 16.5,
+    fontWeight: '900',
+    color: COLORES.texto
+  },
+  okTexto: {
+    fontSize: 13.5,
+    color: COLORES.textoSecundario,
+    lineHeight: 20,
+    marginBottom: 12
   }
 });

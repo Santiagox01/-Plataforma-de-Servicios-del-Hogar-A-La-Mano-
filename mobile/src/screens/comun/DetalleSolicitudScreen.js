@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import {
   aceptarSolicitudApi,
   confirmarPrecioFinalApi,
@@ -10,8 +11,24 @@ import {
 } from '../../api/solicitudesApi';
 import { liberarCustodiaApi } from '../../api/pagosApi';
 import { useAuth } from '../../context/AuthContext';
-import { BotonPrimario, CampoTexto, TarjetaAviso } from '../../components/ComponentesComunes';
-import { COLORES, ESPACIADO } from '../../theme/tema';
+import {
+  BadgeEstado,
+  BotonPrimario,
+  CampoTexto,
+  TarjetaAviso
+} from '../../components/ComponentesComunes';
+import { COLORES, ESPACIADO, RADIOS, SOMBRAS } from '../../theme/tema';
+
+const PASOS = ['Solicitada', 'Aceptada', 'Finalizada', 'En Custodia', 'Liberada'];
+
+function obtenerPasoActual(solicitud) {
+  if (!solicitud) return 0;
+  if (solicitud.estadoPago === 'LIBERADO') return 4;
+  if (solicitud.estadoSolicitud === 'PAGADA' || solicitud.estadoPago === 'RETENIDO') return 3;
+  if (solicitud.estadoSolicitud === 'FINALIZADA') return 2;
+  if (['ACEPTADA', 'EN_CAMINO', 'EN_PROGRESO'].includes(solicitud.estadoSolicitud)) return 1;
+  return 0;
+}
 
 export default function DetalleSolicitudScreen({ route, navigation }) {
   const { token, usuario } = useAuth();
@@ -100,29 +117,73 @@ export default function DetalleSolicitudScreen({ route, navigation }) {
 
   const esProfesional = usuario?.rol === 'PROFESIONAL';
   const esCliente = usuario?.rol === 'CLIENTE';
+  const pasoActual = obtenerPasoActual(solicitud);
 
   return (
     <ScrollView contentContainerStyle={estilos.contenedor}>
       {error ? <TarjetaAviso tipo="error" mensaje={error} /> : null}
 
+      {/* Stepper visual de progreso */}
+      <View style={estilos.stepperCard}>
+        <View style={estilos.stepperRow}>
+          {PASOS.map((nombrePaso, idx) => {
+            const completado = idx <= pasoActual;
+            return (
+              <View key={nombrePaso} style={estilos.pasoItem}>
+                <View style={[estilos.pasoCirculo, completado && estilos.pasoCirculoActivo]}>
+                  {idx < pasoActual ? (
+                    <Ionicons name="checkmark" size={12} color={COLORES.blanco} />
+                  ) : (
+                    <Text style={[estilos.pasoNum, completado && { color: COLORES.blanco }]}>{idx + 1}</Text>
+                  )}
+                </View>
+                <Text style={[estilos.pasoLbl, completado && estilos.pasoLblActivo]} numberOfLines={1}>
+                  {nombrePaso}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Detalle Principal */}
       <View style={estilos.tarjeta}>
-        <Text style={estilos.titulo}>Solicitud #{solicitud.idSolicitud} • {solicitud.nombreCategoria}</Text>
-        <Text style={estilos.estado}>Estado: {solicitud.estadoSolicitud}</Text>
-        <Text style={estilos.texto}>Cliente: {solicitud.nombreCliente}</Text>
-        <Text style={estilos.texto}>Profesional: {solicitud.nombreProfesional}</Text>
-        <Text style={estilos.texto}>Modalidad: {solicitud.esUrgente ? 'Urgente' : 'Estándar'}</Text>
-        <Text style={estilos.texto}>Descripción: {solicitud.descripcion}</Text>
-        <Text style={estilos.precio}>
-          Precio estimado: ${Number(solicitud.precioEstimado).toLocaleString('es-CO')} COP
-        </Text>
-        {solicitud.precioFinal ? (
-          <Text style={estilos.precioFinal}>
-            Precio final: ${Number(solicitud.precioFinal).toLocaleString('es-CO')} COP (
-            {solicitud.precioFinalConfirmado ? 'Confirmado' : 'Pendiente de confirmación'})
+        <View style={estilos.headerDetalle}>
+          <Text style={estilos.titulo}>Solicitud #{solicitud.idSolicitud} • {solicitud.nombreCategoria}</Text>
+          <BadgeEstado estado={solicitud.estadoSolicitud} />
+        </View>
+
+        <View style={estilos.metaGrid}>
+          <Text style={estilos.texto}>Cliente: <Text style={estilos.textoFuerte}>{solicitud.nombreCliente}</Text></Text>
+          <Text style={estilos.texto}>Profesional: <Text style={estilos.textoFuerte}>{solicitud.nombreProfesional}</Text></Text>
+          <Text style={estilos.texto}>
+            Modalidad: <Text style={estilos.textoFuerte}>{solicitud.esUrgente ? '⚡ Urgente (+30%)' : 'Estándar'}</Text>
           </Text>
-        ) : null}
+        </View>
+
+        <Text style={estilos.desc}>{solicitud.descripcion}</Text>
+
+        <View style={estilos.precioBox}>
+          <View>
+            <Text style={estilos.precioLbl}>Precio estimado</Text>
+            <Text style={estilos.precioVal}>${Number(solicitud.precioEstimado).toLocaleString('es-CO')} COP</Text>
+          </View>
+          {solicitud.precioFinal ? (
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={estilos.precioLbl}>
+                Final ({solicitud.precioFinalConfirmado ? 'Confirmado' : 'Por confirmar'})
+              </Text>
+              <Text style={[estilos.precioVal, { color: COLORES.exito }]}>
+                ${Number(solicitud.precioFinal).toLocaleString('es-CO')} COP
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
         {solicitud.motivoRechazo ? (
-          <TarjetaAviso tipo="alerta" titulo="Motivo del rechazo" mensaje={solicitud.motivoRechazo} />
+          <View style={{ marginTop: 10 }}>
+            <TarjetaAviso tipo="alerta" titulo="Motivo del rechazo" mensaje={solicitud.motivoRechazo} />
+          </View>
         ) : null}
       </View>
 
@@ -132,8 +193,10 @@ export default function DetalleSolicitudScreen({ route, navigation }) {
           {solicitud.urlsFotos.map((url, idx) => (
             <BotonPrimario
               key={idx}
-              titulo={`Ver foto #${idx + 1}`}
+              titulo={`Ver fotografía #${idx + 1}`}
+              icono="image-outline"
               variante="contorno"
+              compacto
               onPress={() => Linking.openURL(url)}
             />
           ))}
@@ -142,7 +205,8 @@ export default function DetalleSolicitudScreen({ route, navigation }) {
 
       {solicitud.chatHabilitado ? (
         <BotonPrimario
-          titulo="Abrir chat de coordinación"
+          titulo="Abrir chat de coordinación en tiempo real"
+          icono="chatbubble-ellipses"
           variante="secundario"
           onPress={() => navigation.navigate('Chat', { idSolicitud: solicitud.idSolicitud })}
         />
@@ -150,8 +214,10 @@ export default function DetalleSolicitudScreen({ route, navigation }) {
 
       {esProfesional && solicitud.estadoSolicitud === 'PENDIENTE' ? (
         <View style={estilos.tarjeta}>
+          <Text style={estilos.subtitulo}>Responder solicitud</Text>
           <BotonPrimario
             titulo="Aceptar solicitud"
+            icono="checkmark-circle"
             variante="exito"
             onPress={() => ejecutarAccion(() => aceptarSolicitudApi(token, idSolicitud))}
             cargando={procesando}
@@ -164,6 +230,7 @@ export default function DetalleSolicitudScreen({ route, navigation }) {
           />
           <BotonPrimario
             titulo="Rechazar solicitud"
+            icono="close-circle"
             variante="peligro"
             onPress={manejarRechazo}
             cargando={procesando}
@@ -173,15 +240,18 @@ export default function DetalleSolicitudScreen({ route, navigation }) {
 
       {esProfesional && ['ACEPTADA', 'EN_CAMINO', 'EN_PROGRESO'].includes(solicitud.estadoSolicitud) && !solicitud.precioFinal ? (
         <View style={estilos.tarjeta}>
+          <Text style={estilos.subtitulo}>Cerrar servicio y fijar valor acordado</Text>
           <CampoTexto
-            etiqueta="Registrar precio final acordado (COP)"
+            etiqueta="Precio final acordado (COP)"
             valor={precioFinalInput}
             onChangeText={setPrecioFinalInput}
             keyboardType="numeric"
-            placeholder="Ej. 60000"
+            placeholder="Ej. 58000"
+            icono="cash-outline"
           />
           <BotonPrimario
             titulo="Registrar precio final"
+            icono="checkmark-done"
             onPress={() => ejecutarAccion(() => registrarPrecioFinalApi(token, idSolicitud, precioFinalInput))}
             cargando={procesando}
           />
@@ -197,6 +267,7 @@ export default function DetalleSolicitudScreen({ route, navigation }) {
           />
           <BotonPrimario
             titulo="Confirmar precio final"
+            icono="checkmark-circle"
             variante="exito"
             onPress={() => ejecutarAccion(() => confirmarPrecioFinalApi(token, idSolicitud))}
             cargando={procesando}
@@ -216,9 +287,50 @@ export default function DetalleSolicitudScreen({ route, navigation }) {
         </View>
       ) : null}
 
+      {solicitud.estadoPago ? (
+        <TarjetaAviso
+          tipo={solicitud.tieneReporteAbierto ? 'alerta' : 'paypal'}
+          titulo={`Estado del pago: ${solicitud.estadoPago}`}
+          mensaje={
+            solicitud.tieneReporteAbierto
+              ? 'Existe un reporte abierto asociado; la custodia sigue retenida hasta su resolución.'
+              : 'Consulta tu comprobante digital COP/USD o administra la liberación.'
+          }
+        />
+      ) : null}
+
+      {esCliente && solicitud.puedePagar ? (
+        <BotonPrimario
+          titulo="Pagar en custodia con PayPal"
+          icono="card"
+          variante="paypal"
+          onPress={() => navigation.navigate('PagoServicio', { idSolicitud: solicitud.idSolicitud })}
+        />
+      ) : null}
+
+      {solicitud.idPago ? (
+        <BotonPrimario
+          titulo="Ver comprobante / estado del pago"
+          icono="receipt-outline"
+          variante="contorno"
+          onPress={() => navigation.navigate('PagoServicio', { idSolicitud: solicitud.idSolicitud })}
+        />
+      ) : null}
+
+      {esCliente && solicitud.estadoPago === 'RETENIDO' ? (
+        <BotonPrimario
+          titulo="Confirmar servicio recibido y liberar"
+          icono="lock-open"
+          variante="exito"
+          onPress={manejarLiberacion}
+          cargando={procesando}
+        />
+      ) : null}
+
       {esCliente && solicitud.puedeResenarse && !solicitud.yaResenada ? (
         <BotonPrimario
           titulo="Calificar servicio (Reseña)"
+          icono="star"
           onPress={() => navigation.navigate('Resena', { idSolicitud: solicitud.idSolicitud })}
         />
       ) : null}
@@ -227,62 +339,32 @@ export default function DetalleSolicitudScreen({ route, navigation }) {
         <TarjetaAviso tipo="exito" mensaje="Ya enviaste tu calificación para este servicio." />
       ) : null}
 
-      {solicitud.estadoPago ? (
-        <TarjetaAviso
-          tipo={solicitud.tieneReporteAbierto ? 'alerta' : 'info'}
-          titulo={`Pago: ${solicitud.estadoPago}`}
-          mensaje={
-            solicitud.tieneReporteAbierto
-              ? 'Existe un reporte abierto asociado a esta solicitud; la custodia sigue retenida hasta su resolución.'
-              : 'Consulta el comprobante estructurado desde la pantalla de pago.'
+      <View style={estilos.accionesSecundarias}>
+        <TouchableOpacity
+          style={estilos.btnSec}
+          onPress={() =>
+            navigation.navigate('ReportarUsuario', {
+              idSolicitud: solicitud.idSolicitud,
+              nombreContraparte: esCliente ? solicitud.nombreProfesional : solicitud.nombreCliente
+            })
           }
-        />
-      ) : null}
-
-      {esCliente && solicitud.puedePagar ? (
-        <BotonPrimario
-          titulo="Pagar servicio en custodia"
-          variante="exito"
-          onPress={() => navigation.navigate('PagoServicio', { idSolicitud: solicitud.idSolicitud })}
-        />
-      ) : null}
-
-      {solicitud.idPago ? (
-        <BotonPrimario
-          titulo="Ver comprobante / estado del pago"
-          variante="contorno"
-          onPress={() => navigation.navigate('PagoServicio', { idSolicitud: solicitud.idSolicitud })}
-        />
-      ) : null}
-
-      {esCliente && solicitud.estadoPago === 'RETENIDO' ? (
-        <BotonPrimario
-          titulo="Confirmar servicio recibido"
-          variante="exito"
-          onPress={manejarLiberacion}
-          cargando={procesando}
-        />
-      ) : null}
-
-      <BotonPrimario
-        titulo={esCliente ? 'Reportar profesional' : 'Reportar cliente'}
-        variante="peligro"
-        onPress={() =>
-          navigation.navigate('ReportarUsuario', {
-            idSolicitud: solicitud.idSolicitud,
-            nombreContraparte: esCliente ? solicitud.nombreProfesional : solicitud.nombreCliente
-          })
-        }
-      />
-
-      <BotonPrimario
-        titulo="Contactar soporte sobre esta solicitud"
-        variante="contorno"
-        onPress={() => navigation.navigate('Soporte', { idSolicitud: solicitud.idSolicitud })}
-      />
+        >
+          <Ionicons name="flag-outline" size={16} color={COLORES.peligro} />
+          <Text style={[estilos.btnSecTxt, { color: COLORES.peligro }]}>
+            {esCliente ? 'Reportar profesional' : 'Reportar cliente'}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={estilos.btnSec}
+          onPress={() => navigation.navigate('Soporte', { idSolicitud: solicitud.idSolicitud })}
+        >
+          <Ionicons name="headset-outline" size={16} color={COLORES.textoSecundario} />
+          <Text style={estilos.btnSecTxt}>Soporte</Text>
+        </TouchableOpacity>
+      </View>
 
       {sugerencias.length > 0 ? (
-        <View style={estilos.tarjeta}>
+        <View style={[estilos.tarjeta, { marginTop: 12 }]}>
           <Text style={estilos.subtitulo}>Otros profesionales disponibles</Text>
           {sugerencias.map((sug) => (
             <TouchableOpacity
@@ -309,49 +391,143 @@ const estilos = StyleSheet.create({
   },
   contenedor: {
     padding: ESPACIADO.md,
-    backgroundColor: COLORES.fondo
+    backgroundColor: COLORES.fondo,
+    paddingBottom: 28
+  },
+  stepperCard: {
+    backgroundColor: COLORES.tarjeta,
+    borderRadius: RADIOS.lg,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderWidth: 1,
+    borderColor: COLORES.borde,
+    marginBottom: 12,
+    ...SOMBRAS.tarjeta
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between'
+  },
+  pasoItem: {
+    flex: 1,
+    alignItems: 'center'
+  },
+  pasoCirculo: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: COLORES.superficie,
+    borderWidth: 1.5,
+    borderColor: COLORES.borde,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  pasoCirculoActivo: {
+    backgroundColor: COLORES.primario,
+    borderColor: COLORES.primario
+  },
+  pasoNum: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORES.textoTenue
+  },
+  pasoLbl: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: COLORES.textoTenue,
+    marginTop: 4
+  },
+  pasoLblActivo: {
+    color: COLORES.primario,
+    fontWeight: '800'
   },
   tarjeta: {
     backgroundColor: COLORES.tarjeta,
-    borderRadius: 12,
+    borderRadius: RADIOS.lg,
     padding: ESPACIADO.md,
     borderWidth: 1,
     borderColor: COLORES.borde,
-    marginBottom: 12
+    marginBottom: 12,
+    ...SOMBRAS.tarjeta
+  },
+  headerDetalle: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10
   },
   titulo: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '800',
-    color: COLORES.texto
+    color: COLORES.texto,
+    flex: 1
   },
   subtitulo: {
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 14.5,
+    fontWeight: '800',
     color: COLORES.texto,
     marginBottom: 8
   },
-  estado: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORES.primario,
-    marginVertical: 4
+  metaGrid: {
+    gap: 3,
+    marginBottom: 10
   },
   texto: {
     fontSize: 13,
-    color: COLORES.textoSecundario,
-    marginTop: 3
+    color: COLORES.textoSecundario
   },
-  precio: {
-    fontSize: 15,
+  textoFuerte: {
     fontWeight: '700',
-    color: COLORES.texto,
-    marginTop: 8
+    color: COLORES.texto
   },
-  precioFinal: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: COLORES.exito,
-    marginTop: 4
+  desc: {
+    fontSize: 14,
+    color: COLORES.texto,
+    lineHeight: 20,
+    backgroundColor: COLORES.superficie,
+    borderRadius: RADIOS.sm,
+    padding: 11,
+    marginBottom: 12
+  },
+  precioBox: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: COLORES.borde,
+    paddingTop: 10
+  },
+  precioLbl: {
+    fontSize: 11.5,
+    color: COLORES.textoSecundario
+  },
+  precioVal: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: COLORES.texto
+  },
+  accionesSecundarias: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 6
+  },
+  btnSec: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: COLORES.tarjeta,
+    borderWidth: 1,
+    borderColor: COLORES.borde,
+    borderRadius: RADIOS.md,
+    paddingVertical: 11
+  },
+  btnSecTxt: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORES.textoSecundario
   },
   sugerencia: {
     paddingVertical: 8,

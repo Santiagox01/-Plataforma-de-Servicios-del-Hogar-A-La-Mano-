@@ -1,13 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { enviarMensajeApi, listarMensajesApi, marcarMensajeLeidoApi } from '../../api/chatApi';
 import { useAuth } from '../../context/AuthContext';
-import { BotonPrimario, CampoTexto, TarjetaAviso } from '../../components/ComponentesComunes';
-import { COLORES, ESPACIADO } from '../../theme/tema';
+import { TarjetaAviso } from '../../components/ComponentesComunes';
+import { COLORES, ESPACIADO, RADIOS, SOMBRAS } from '../../theme/tema';
 
 const INTERVALO_POLLING_MS = 2000;
 
 export default function ChatScreen({ route }) {
+  const insets = useSafeAreaInsets();
   const { token, usuario } = useAuth();
   const { idSolicitud } = route.params;
   const [mensajes, setMensajes] = useState([]);
@@ -37,11 +49,11 @@ export default function ChatScreen({ route }) {
   }, [idSolicitud, token]);
 
   async function enviar() {
-    if (!texto.trim()) return;
+    if (!texto.trim() || enviando) return;
     setError(null);
     setEnviando(true);
     try {
-      const nuevo = await enviarMensajeApi(token, idSolicitud, texto);
+      const nuevo = await enviarMensajeApi(token, idSolicitud, texto.trim());
       setMensajes((prev) => [...prev, nuevo]);
       setTexto('');
     } catch (e) {
@@ -52,97 +64,195 @@ export default function ChatScreen({ route }) {
   }
 
   return (
-    <View style={estilos.contenedor}>
-      {error ? <TarjetaAviso tipo="error" mensaje={error} /> : null}
+    <KeyboardAvoidingView
+      style={estilos.contenedor}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={90}
+    >
+      <View style={estilos.barraVivo}>
+        <View style={estilos.dotVivo} />
+        <Text style={estilos.txtVivo}>Solicitud #{idSolicitud} • Sincronización cada 2 s</Text>
+      </View>
+
+      {error ? (
+        <View style={{ paddingHorizontal: ESPACIADO.md, paddingTop: 8 }}>
+          <TarjetaAviso tipo="error" mensaje={error} />
+        </View>
+      ) : null}
 
       <ScrollView
         ref={scrollRef}
         style={estilos.lista}
+        contentContainerStyle={{ padding: ESPACIADO.md }}
         onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
       >
         {mensajes.length === 0 ? (
-          <Text style={estilos.vacio}>Aún no hay mensajes. Inicia la conversación.</Text>
+          <View style={estilos.vacioWrap}>
+            <Ionicons name="chatbubbles-outline" size={34} color={COLORES.textoTenue} />
+            <Text style={estilos.vacio}>Aún no hay mensajes. Coordina los detalles por aquí.</Text>
+          </View>
         ) : (
           mensajes.map((m) => {
             const esMio = m.idRemitente === usuario?.idUsuario;
+            const leido = m.estadoMensaje === 'LEIDO';
             return (
               <View key={m.idMensaje} style={[estilos.burbuja, esMio ? estilos.burbujaMia : estilos.burbujaOtro]}>
-                <Text style={[estilos.autor, esMio && estilos.textoBlanco]}>{m.nombreRemitente}</Text>
+                {!esMio ? <Text style={estilos.autor}>{m.nombreRemitente}</Text> : null}
                 <Text style={[estilos.contenido, esMio && estilos.textoBlanco]}>{m.contenido}</Text>
-                <Text style={[estilos.estado, esMio && estilos.textoBlanco]}>{m.estadoMensaje}</Text>
+                <View style={estilos.filaMeta}>
+                  <Text style={[estilos.estado, esMio && { color: 'rgba(255,255,255,0.82)' }]}>
+                    {m.estadoMensaje}
+                  </Text>
+                  {esMio ? (
+                    <Ionicons
+                      name={leido ? 'checkmark-done' : 'checkmark'}
+                      size={13}
+                      color={leido ? '#A7F3D0' : 'rgba(255,255,255,0.85)'}
+                    />
+                  ) : null}
+                </View>
               </View>
             );
           })
         )}
       </ScrollView>
 
-      <View style={estilos.barraEnvio}>
-        <CampoTexto
-          valor={texto}
+      <View style={[estilos.barraEnvio, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+        <TextInput
+          style={estilos.input}
+          value={texto}
           onChangeText={setTexto}
-          placeholder="Escribe un mensaje..."
+          placeholder="Escribe un mensaje de coordinación..."
+          placeholderTextColor={COLORES.textoTenue}
+          multiline
         />
-        <BotonPrimario titulo="Enviar" onPress={enviar} cargando={enviando} />
+        <TouchableOpacity
+          style={[estilos.btnEnviar, (!texto.trim() || enviando) && { opacity: 0.5 }]}
+          onPress={enviar}
+          disabled={!texto.trim() || enviando}
+          activeOpacity={0.85}
+        >
+          <Ionicons name="send" size={18} color={COLORES.blanco} />
+        </TouchableOpacity>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const estilos = StyleSheet.create({
   contenedor: {
     flex: 1,
-    backgroundColor: COLORES.fondo,
-    padding: ESPACIADO.md
+    backgroundColor: COLORES.fondo
+  },
+  barraVivo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: COLORES.exitoFondo,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORES.exitoBorde,
+    paddingVertical: 7
+  },
+  dotVivo: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: COLORES.exito
+  },
+  txtVivo: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#065F46'
   },
   lista: {
-    flex: 1,
-    marginBottom: 10
+    flex: 1
+  },
+  vacioWrap: {
+    alignItems: 'center',
+    marginTop: 40,
+    gap: 8
   },
   vacio: {
     textAlign: 'center',
     color: COLORES.textoSecundario,
-    marginTop: 20
+    fontSize: 13
   },
   burbuja: {
     maxWidth: '82%',
-    padding: 10,
-    borderRadius: 12,
-    marginBottom: 8
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderRadius: 16,
+    marginBottom: 9,
+    ...SOMBRAS.tarjeta
   },
   burbujaMia: {
     alignSelf: 'flex-end',
-    backgroundColor: COLORES.primario
+    backgroundColor: COLORES.primario,
+    borderBottomRightRadius: 4
   },
   burbujaOtro: {
     alignSelf: 'flex-start',
     backgroundColor: COLORES.tarjeta,
     borderWidth: 1,
-    borderColor: COLORES.borde
+    borderColor: COLORES.borde,
+    borderBottomLeftRadius: 4
   },
   autor: {
     fontSize: 11,
-    fontWeight: '700',
-    color: COLORES.textoSecundario
+    fontWeight: '800',
+    color: COLORES.primario,
+    marginBottom: 2
   },
   contenido: {
-    fontSize: 14,
+    fontSize: 14.5,
     color: COLORES.texto,
-    marginTop: 2
+    lineHeight: 20
+  },
+  filaMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
+    marginTop: 4
   },
   estado: {
     fontSize: 10,
     color: COLORES.textoTenue,
-    alignSelf: 'flex-end',
-    marginTop: 3
+    fontWeight: '700'
   },
   textoBlanco: {
     color: COLORES.blanco
   },
   barraEnvio: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
     backgroundColor: COLORES.tarjeta,
-    borderRadius: 12,
-    padding: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORES.borde,
+    paddingHorizontal: 12,
+    paddingTop: 10
+  },
+  input: {
+    flex: 1,
+    backgroundColor: COLORES.superficie,
     borderWidth: 1,
-    borderColor: COLORES.borde
+    borderColor: COLORES.borde,
+    borderRadius: 22,
+    paddingHorizontal: 15,
+    paddingVertical: 9,
+    maxHeight: 100,
+    fontSize: 14.5,
+    color: COLORES.texto
+  },
+  btnEnviar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: COLORES.primario,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...SOMBRAS.boton
   }
 });

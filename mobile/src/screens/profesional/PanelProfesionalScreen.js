@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import {
   actualizarDisponibilidadApi,
@@ -7,8 +9,14 @@ import {
 } from '../../api/profesionalesApi';
 import { listarNotificacionesApi, marcarNotificacionLeidaApi } from '../../api/notificacionesApi';
 import { useAuth } from '../../context/AuthContext';
-import { BotonPrimario, EncabezadoRol, TarjetaAviso } from '../../components/ComponentesComunes';
-import { COLORES, ESPACIADO } from '../../theme/tema';
+import {
+  BadgeEstado,
+  BarraNavegacionInferior,
+  BotonPrimario,
+  EncabezadoRol,
+  TarjetaAviso
+} from '../../components/ComponentesComunes';
+import { COLORES, ESPACIADO, RADIOS, SOMBRAS } from '../../theme/tema';
 
 export default function PanelProfesionalScreen({ navigation }) {
   const { token, usuario, aviso, recargarPerfil, actualizarUsuarioLocal, cerrarSesion } = useAuth();
@@ -31,8 +39,9 @@ export default function PanelProfesionalScreen({ navigation }) {
   }
 
   useEffect(() => {
-    cargarTodo();
-  }, []);
+    const unsub = navigation.addListener('focus', cargarTodo);
+    return unsub;
+  }, [navigation]);
 
   async function cambiarDisponibilidad(nuevoValor) {
     setError(null);
@@ -71,118 +80,249 @@ export default function PanelProfesionalScreen({ navigation }) {
   const estado = usuario?.estadoVerificacion;
 
   return (
-    <ScrollView contentContainerStyle={estilos.contenedor}>
-      <EncabezadoRol usuario={usuario} onCerrarSesion={cerrarSesion} />
+    <View style={estilos.pantalla}>
+      <StatusBar style="dark" />
+      <EncabezadoRol usuario={usuario} onCerrarSesion={cerrarSesion} subtitulo="Panel del Profesional" />
 
-      {error ? <TarjetaAviso tipo="error" mensaje={error} /> : null}
-      {aviso ? <TarjetaAviso tipo="alerta" titulo="Aviso de cuenta" mensaje={aviso} /> : null}
+      <ScrollView
+        contentContainerStyle={estilos.contenedor}
+        refreshControl={<RefreshControl refreshing={cargando} onRefresh={cargarTodo} tintColor={COLORES.primario} />}
+      >
+        {error ? <TarjetaAviso tipo="error" mensaje={error} /> : null}
+        {aviso ? <TarjetaAviso tipo="alerta" titulo="Aviso de cuenta" mensaje={aviso} /> : null}
 
-      {estado === 'PENDIENTE_VERIFICACION' ? (
-        <TarjetaAviso
-          tipo="alerta"
-          titulo="Pendiente de verificación"
-          mensaje="Tu documentación está siendo revisada por el administrador. Aún no puedes recibir solicitudes ni activarte como disponible."
-        />
-      ) : null}
-
-      {estado === 'RECHAZADO' ? (
-        <View>
+        {estado === 'PENDIENTE_VERIFICACION' ? (
           <TarjetaAviso
-            tipo="error"
-            titulo="Verificación rechazada"
-            mensaje={`Motivo: ${usuario?.motivoRechazo || 'Documento inválido'}`}
+            tipo="alerta"
+            titulo="Pendiente de verificación administrativa"
+            mensaje="Tus documentos están en revisión. Aún no apareces en el catálogo ni puedes activarte como disponible."
           />
-          <BotonPrimario titulo="Volver a cargar documento" onPress={reenviarDocumento} cargando={cargando} />
-        </View>
-      ) : null}
+        ) : null}
 
-      {estado === 'VERIFICADO' ? (
-        <View style={estilos.tarjeta}>
-          <TarjetaAviso tipo="exito" titulo="Cuenta Verificada" mensaje="Ya puedes recibir solicitudes cuando estés disponible." />
-          <View style={estilos.filaSwitch}>
-            <Text style={estilos.etiquetaSwitch}>Disponible para recibir solicitudes</Text>
-            <Switch value={Boolean(usuario?.disponible)} onValueChange={cambiarDisponibilidad} />
+        {estado === 'RECHAZADO' ? (
+          <View style={estilos.tarjeta}>
+            <TarjetaAviso
+              tipo="error"
+              titulo="Verificación rechazada"
+              mensaje={`Motivo: ${usuario?.motivoRechazo || 'Documento inválido'}`}
+            />
+            <BotonPrimario titulo="Volver a cargar documento" icono="cloud-upload-outline" onPress={reenviarDocumento} cargando={cargando} />
           </View>
+        ) : null}
+
+        {estado === 'VERIFICADO' ? (
+          <View style={estilos.tarjetaEstado}>
+            <View style={estilos.filaEstado}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Ionicons name="shield-checkmark" size={20} color={COLORES.exito} />
+                <Text style={estilos.tituloEstado}>Perfil Verificado</Text>
+              </View>
+              <BadgeEstado estado="VERIFICADO" />
+            </View>
+
+            <View style={estilos.filaSwitch}>
+              <View style={{ flex: 1 }}>
+                <Text style={estilos.etiquetaSwitch}>Disponible para solicitudes</Text>
+                <Text style={estilos.subSwitch}>
+                  {usuario?.disponible ? 'Visible en búsquedas de Medellín' : 'Oculto temporalmente en búsquedas'}
+                </Text>
+              </View>
+              <Switch
+                value={Boolean(usuario?.disponible)}
+                onValueChange={cambiarDisponibilidad}
+                trackColor={{ false: '#CBD5E1', true: COLORES.exitoBorde }}
+                thumbColor={usuario?.disponible ? COLORES.exito : '#F8FAFC'}
+              />
+            </View>
+          </View>
+        ) : null}
+
+        <View style={estilos.gridAtajos}>
+          <TouchableOpacity
+            style={estilos.cardAtajo}
+            onPress={() => navigation.navigate('MisSolicitudes')}
+            activeOpacity={0.85}
+          >
+            <View style={[estilos.icoAtajo, { backgroundColor: COLORES.primarioSuave }]}>
+              <Ionicons name="briefcase" size={22} color={COLORES.primario} />
+            </View>
+            <Text style={estilos.tituloAtajo}>Solicitudes</Text>
+            <Text style={estilos.subAtajo}>Aceptar, chat y precio</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={estilos.cardAtajo}
+            onPress={() => navigation.navigate('ConfigurarTarifas')}
+            activeOpacity={0.85}
+          >
+            <View style={[estilos.icoAtajo, { backgroundColor: COLORES.exitoFondo }]}>
+              <Ionicons name="pricetag" size={22} color={COLORES.exito} />
+            </View>
+            <Text style={estilos.tituloAtajo}>Mis Tarifas</Text>
+            <Text style={estilos.subAtajo}>Base, mínimo y máximo</Text>
+          </TouchableOpacity>
         </View>
-      ) : null}
 
-      <BotonPrimario titulo="Bandeja de solicitudes" onPress={() => navigation.navigate('MisSolicitudes')} />
-      <BotonPrimario titulo="Configurar tarifas por categoría" variante="secundario" onPress={() => navigation.navigate('ConfigurarTarifas')} />
-      <BotonPrimario titulo="Ayuda y soporte" variante="contorno" onPress={() => navigation.navigate('Soporte')} />
-      <BotonPrimario titulo="Actualizar estado y notificaciones" variante="contorno" onPress={cargarTodo} cargando={cargando} />
-
-      <View style={estilos.tarjeta}>
-        <Text style={estilos.tituloSeccion}>Notificaciones ({notificaciones.length})</Text>
-        {notificaciones.length === 0 ? (
-          <Text style={estilos.vacio}>No tienes notificaciones aún.</Text>
-        ) : (
-          notificaciones.map((n) => (
-            <TouchableOpacity
-              key={n.idNotificacion}
-              style={[estilos.notif, !n.leida && estilos.notifNoLeida]}
-              onPress={() => leerNotificacion(n.idNotificacion)}
-            >
-              <Text style={estilos.notifTitulo}>{n.titulo}</Text>
-              <Text style={estilos.notifMensaje}>{n.mensaje}</Text>
+        <View style={estilos.tarjeta}>
+          <View style={estilos.filaNotifHead}>
+            <Text style={estilos.tituloSeccion}>Notificaciones ({notificaciones.length})</Text>
+            <TouchableOpacity onPress={cargarTodo}>
+              <Ionicons name="refresh" size={18} color={COLORES.primario} />
             </TouchableOpacity>
-          ))
-        )}
-      </View>
-    </ScrollView>
+          </View>
+          {notificaciones.length === 0 ? (
+            <Text style={estilos.vacio}>No tienes notificaciones nuevas todavía.</Text>
+          ) : (
+            notificaciones.map((n) => (
+              <TouchableOpacity
+                key={n.idNotificacion}
+                style={[estilos.notif, !n.leida && estilos.notifNoLeida]}
+                onPress={() => leerNotificacion(n.idNotificacion)}
+                activeOpacity={0.8}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text style={estilos.notifTitulo}>{n.titulo}</Text>
+                  {!n.leida ? <View style={estilos.puntoNoLeida} /> : null}
+                </View>
+                <Text style={estilos.notifMensaje}>{n.mensaje}</Text>
+              </TouchableOpacity>
+            ))
+          )}
+        </View>
+      </ScrollView>
+
+      <BarraNavegacionInferior rol="PROFESIONAL" activa="PanelProfesional" navigation={navigation} />
+    </View>
   );
 }
 
 const estilos = StyleSheet.create({
+  pantalla: {
+    flex: 1,
+    backgroundColor: COLORES.fondo
+  },
   contenedor: {
     padding: ESPACIADO.md,
-    backgroundColor: COLORES.fondo
+    paddingBottom: 24
   },
   tarjeta: {
     backgroundColor: COLORES.tarjeta,
-    borderRadius: 12,
+    borderRadius: RADIOS.lg,
     padding: ESPACIADO.md,
     borderWidth: 1,
     borderColor: COLORES.borde,
-    marginBottom: 12
+    marginBottom: 12,
+    ...SOMBRAS.tarjeta
+  },
+  tarjetaEstado: {
+    backgroundColor: COLORES.tarjeta,
+    borderRadius: RADIOS.lg,
+    padding: ESPACIADO.md,
+    borderWidth: 1.2,
+    borderColor: COLORES.exitoBorde,
+    marginBottom: 12,
+    ...SOMBRAS.tarjeta
+  },
+  filaEstado: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10
+  },
+  tituloEstado: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORES.texto
   },
   filaSwitch: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center'
+    alignItems: 'center',
+    backgroundColor: COLORES.superficie,
+    borderRadius: RADIOS.md,
+    padding: 12,
+    gap: 10
   },
   etiquetaSwitch: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
     color: COLORES.texto
+  },
+  subSwitch: {
+    fontSize: 12,
+    color: COLORES.textoSecundario
+  },
+  gridAtajos: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 12
+  },
+  cardAtajo: {
+    flex: 1,
+    backgroundColor: COLORES.tarjeta,
+    borderRadius: RADIOS.lg,
+    borderWidth: 1,
+    borderColor: COLORES.borde,
+    padding: 15,
+    ...SOMBRAS.tarjeta
+  },
+  icoAtajo: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10
+  },
+  tituloAtajo: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORES.texto
+  },
+  subAtajo: {
+    fontSize: 12,
+    color: COLORES.textoSecundario,
+    marginTop: 2
+  },
+  filaNotifHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10
   },
   tituloSeccion: {
     fontSize: 15,
-    fontWeight: '700',
-    color: COLORES.texto,
-    marginBottom: 8
+    fontWeight: '800',
+    color: COLORES.texto
   },
   vacio: {
     color: COLORES.textoSecundario,
     fontSize: 13
   },
   notif: {
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORES.borde
+    padding: 11,
+    borderRadius: RADIOS.sm,
+    backgroundColor: COLORES.superficie,
+    marginBottom: 8
   },
   notifNoLeida: {
     backgroundColor: COLORES.primarioSuave,
-    paddingHorizontal: 8,
-    borderRadius: 6
+    borderWidth: 1,
+    borderColor: COLORES.primarioBorde
   },
   notifTitulo: {
-    fontWeight: '700',
-    fontSize: 13,
+    fontWeight: '800',
+    fontSize: 13.5,
     color: COLORES.texto
   },
+  puntoNoLeida: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: COLORES.primario
+  },
   notifMensaje: {
-    fontSize: 12,
+    fontSize: 12.5,
     color: COLORES.textoSecundario,
-    marginTop: 2
+    marginTop: 3
   }
 });

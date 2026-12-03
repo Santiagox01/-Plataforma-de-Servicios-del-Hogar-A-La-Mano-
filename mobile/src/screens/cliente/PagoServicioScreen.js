@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import {
@@ -12,10 +13,25 @@ import {
   pagarSolicitudApi
 } from '../../api/pagosApi';
 import { useAuth } from '../../context/AuthContext';
-import { BotonPrimario, TarjetaAviso } from '../../components/ComponentesComunes';
-import { COLORES, ESPACIADO } from '../../theme/tema';
+import { BadgeEstado, BotonPrimario, TarjetaAviso } from '../../components/ComponentesComunes';
+import { COLORES, ESPACIADO, RADIOS, SOMBRAS } from '../../theme/tema';
 
 WebBrowser.maybeCompleteAuthSession();
+
+/**
+ * Normaliza la URL de retorno de Expo (--tunnel genera exps:// o https://;
+ * el backend acepta exclusivamente alamano:// o exp:// para volver directo a la app).
+ */
+function construirRedirectPayPal() {
+  const raw = Linking.createURL('paypal-retorno');
+  if (raw.startsWith('exps://')) {
+    return raw.replace(/^exps:\/\//, 'exp://');
+  }
+  if (raw.startsWith('https://') || raw.startsWith('http://')) {
+    return raw.replace(/^https?:\/\//, 'exp://');
+  }
+  return raw;
+}
 
 export default function PagoServicioScreen({ route, navigation }) {
   const { token, usuario } = useAuth();
@@ -56,6 +72,37 @@ export default function PagoServicioScreen({ route, navigation }) {
     return unsubscribe;
   }, [navigation, idSolicitud]);
 
+  async function abrirYAprobarPayPal(urlAprobacion, idOrdenExterna, redirectUrl) {
+    const sesion = await WebBrowser.openAuthSessionAsync(urlAprobacion, redirectUrl);
+
+    if (sesion.type === 'success' && sesion.url) {
+      const parsed = Linking.parse(sesion.url);
+      const estado = parsed?.queryParams?.estado;
+      const orderId = parsed?.queryParams?.orderId || idOrdenExterna;
+      if (estado === 'cancelado') {
+        await cancelarPagoExternoApi(token, idSolicitud);
+        setAvisoInfo('Cancelaste la aprobación en PayPal. Puedes volver a intentarlo cuando desees.');
+        await cargar();
+        return;
+      }
+      const confirmado = await confirmarPagoExternoApi(token, idSolicitud, orderId);
+      setPagoRespuesta(confirmado);
+      await cargar();
+      return;
+    }
+
+    try {
+      const confirmado = await confirmarPagoExternoApi(token, idSolicitud, idOrdenExterna);
+      setPagoRespuesta(confirmado);
+    } catch (errConfirm) {
+      setAvisoInfo(
+        (errConfirm?.mensaje || 'Aprobación aún pendiente en PayPal.') +
+        ' Si ya aprobaste en el navegador, toca "Ya aprobé en PayPal — Confirmar".'
+      );
+    }
+    await cargar();
+  }
+
   async function confirmarPagoSimulado() {
     if (!idMetodoSeleccionado) {
       setError('Selecciona o registra un método de pago primero.');
@@ -80,39 +127,26 @@ export default function PagoServicioScreen({ route, navigation }) {
     setAvisoInfo(null);
     setProcesando(true);
     try {
-      const redirectUrl = Linking.createURL('paypal-retorno');
+      const redirectUrl = construirRedirectPayPal();
       const inicio = await iniciarPagoExternoApi(token, idSolicitud, redirectUrl);
-      const sesion = await WebBrowser.openAuthSessionAsync(inicio.urlAprobacion, redirectUrl);
-
-      if (sesion.type === 'success' && sesion.url) {
-        const parsed = Linking.parse(sesion.url);
-        const estado = parsed?.queryParams?.estado;
-        const orderId = parsed?.queryParams?.orderId || inicio.idOrdenExterna;
-        if (estado === 'cancelado') {
-          await cancelarPagoExternoApi(token, idSolicitud);
-          setAvisoInfo('Cancelaste la aprobación en PayPal. Puedes volver a intentarlo cuando desees.');
-          await cargar();
-          return;
-        }
-        const confirmado = await confirmarPagoExternoApi(token, idSolicitud, orderId);
-        setPagoRespuesta(confirmado);
-        await cargar();
-        return;
-      }
-
-      // Si el usuario cerro el navegador manualmente, consultamos contra el backend/PayPal antes de asumir estado
-      try {
-        const confirmado = await confirmarPagoExternoApi(token, idSolicitud, inicio.idOrdenExterna);
-        setPagoRespuesta(confirmado);
-      } catch (errConfirm) {
-        setAvisoInfo(
-          (errConfirm?.mensaje || 'Aprobación aún pendiente en PayPal.') +
-          ' Si ya aprobaste en el navegador, presiona "Ya aprobé en PayPal — Confirmar".'
-        );
-      }
-      await cargar();
+      await abrirYAprobarPayPal(inicio.urlAprobacion, inicio.idOrdenExterna, redirectUrl);
     } catch (e) {
       setError(e.mensaje || 'No se pudo completar el pago con PayPal.');
+    } finally {
+      setProcesando(false);
+    }
+  }
+
+  async function reabrirPayPalPendiente() {
+    if (!pagoRespuesta?.urlAprobacion) return;
+    setError(null);
+    setAvisoInfo(null);
+    setProcesando(true);
+    try {
+      const redirectUrl = construirRedirectPayPal();
+      await abrirYAprobarPayPal(pagoRespuesta.urlAprobacion, pagoRespuesta.referenciaOrdenExterna, redirectUrl);
+    } catch (e) {
+      setError(e.mensaje || 'No fue posible abrir PayPal.');
     } finally {
       setProcesando(false);
     }
@@ -170,7 +204,7 @@ export default function PagoServicioScreen({ route, navigation }) {
   if (cargando) {
     return (
       <View style={estilos.centrado}>
-        <ActivityIndicator size="large" color={COLORES.primario} />
+        <ActivityIndicator size="large" color={COLORES.paypal} />
       </View>
     );
   }
@@ -184,10 +218,19 @@ export default function PagoServicioScreen({ route, navigation }) {
 
       {resumen ? (
         <View style={estilos.tarjeta}>
-          <Text style={estilos.titulo}>Resumen de cobro • Solicitud #{resumen.idSolicitud}</Text>
-          <Text style={estilos.texto}>
-            Estado de solicitud: {resumen.estadoSolicitud} • Pasarela: {(resumen.pasarelaActiva || 'simulada').toUpperCase()}
-          </Text>
+          <View style={estilos.headerResumen}>
+            <View style={estilos.icoEscudo}>
+              <Ionicons name="shield-checkmark" size={20} color={COLORES.paypal} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={estilos.titulo}>Checkout Protegido • Solicitud #{resumen.idSolicitud}</Text>
+              <Text style={estilos.subResumen}>
+                Pasarela: {(resumen.pasarelaActiva || 'paypal').toUpperCase()}
+              </Text>
+            </View>
+            <BadgeEstado estado={pagoRespuesta?.estadoPago || resumen.estadoSolicitud} />
+          </View>
+
           {resumen.montoServicio ? (
             <>
               <View style={estilos.linea}>
@@ -202,13 +245,17 @@ export default function PagoServicioScreen({ route, navigation }) {
                 <Text style={estilos.totalLabel}>Total a pagar en custodia</Text>
                 <Text style={estilos.totalValor}>${Number(resumen.totalAPagar).toLocaleString('es-CO')} COP</Text>
               </View>
+
               {resumen.montoUsd ? (
                 <View style={estilos.cajaUsd}>
-                  <Text style={estilos.textoUsd}>
-                    Equivalente en PayPal (USD): ${Number(resumen.montoUsd).toFixed(2)} USD
-                  </Text>
+                  <View style={estilos.filaUsdTop}>
+                    <Ionicons name="logo-usd" size={16} color={COLORES.paypalOscuro} />
+                    <Text style={estilos.textoUsd}>
+                      Equivalente PayPal Sandbox: ${Number(resumen.montoUsd).toFixed(2)} USD
+                    </Text>
+                  </View>
                   <Text style={estilos.detalleUsd}>
-                    Tasa configurada: 1 USD = ${Number(resumen.tasaCambioUsd).toLocaleString('es-CO')} COP
+                    Conversión oficial del servidor: 1 USD = ${Number(resumen.tasaCambioUsd).toLocaleString('es-CO')} COP
                   </Text>
                 </View>
               ) : null}
@@ -235,61 +282,56 @@ export default function PagoServicioScreen({ route, navigation }) {
         />
       ) : null}
 
-      {comprobante ? (
-        <View style={estilos.tarjeta}>
-          <Text style={estilos.titulo}>Comprobante de pago</Text>
-          <Text style={estilos.estadoBadge}>Estado del pago: {comprobante.estadoPago}</Text>
-          <Text style={estilos.texto}>N° Comprobante: {comprobante.numeroComprobante}</Text>
-          <Text style={estilos.texto}>Pasarela: {(comprobante.pasarela || 'simulada').toUpperCase()}</Text>
-          <Text style={estilos.texto}>Ref. Pasarela: {comprobante.referenciaPasarela}</Text>
-          <Text style={estilos.texto}>Categoría: {comprobante.nombreCategoria}</Text>
-          <Text style={estilos.texto}>Cliente: {comprobante.nombreCliente}</Text>
-          <Text style={estilos.texto}>Profesional: {comprobante.nombreProfesional}</Text>
-          <Text style={estilos.texto}>Método: {comprobante.metodoPagoResumen}</Text>
-          <Text style={estilos.texto}>
-            Servicio: ${Number(comprobante.montoServicio).toLocaleString('es-CO')} COP + Garantía: $
-            {Number(comprobante.tasaGarantia).toLocaleString('es-CO')} COP
-          </Text>
-          <Text style={estilos.totalValor}>
-            Total pagado: ${Number(comprobante.totalPagado).toLocaleString('es-CO')} COP
-          </Text>
-          {comprobante.montoUsd ? (
-            <Text style={estilos.texto}>
-              Cobrado en PayPal: ${Number(comprobante.montoUsd).toFixed(2)} USD (tasa ${Number(comprobante.tasaCambioUsd).toLocaleString('es-CO')} COP/USD)
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
-
       {usuario?.rol === 'CLIENTE' && resumen?.puedePagar && resumen?.requiereAprobacionExterna ? (
-        <View style={estilos.tarjeta}>
-          <Text style={estilos.titulo}>Pago seguro con PayPal Sandbox</Text>
-          <TarjetaAviso
-            tipo="info"
-            mensaje="Al pulsar 'Pagar con PayPal' se abrirá PayPal Sandbox para aprobar el monto en USD. El dinero quedará autorizado en custodia hasta confirmar el servicio recibido."
-          />
-          <BotonPrimario
-            titulo="Pagar con PayPal"
-            variante="primario"
-            onPress={pagarConPayPal}
-            cargando={procesando}
-          />
+        <View style={estilos.tarjetaPayPal}>
+          <View style={estilos.paypalCab}>
+            <Ionicons name="lock-closed" size={18} color={COLORES.paypal} />
+            <Text style={estilos.paypalTitulo}>Autorización PayPal Sandbox (Custodia)</Text>
+          </View>
+          <Text style={estilos.paypalDesc}>
+            Tu dinero queda retenido con autorización (`AUTHORIZE`) hasta que confirmes que el técnico cumplió el servicio. Jamás guardamos tarjetas ni CVV.
+          </Text>
+
           {pagoRespuesta?.estadoPago === 'PENDIENTE_APROBACION' ? (
             <>
+              <TarjetaAviso
+                tipo="paypal"
+                titulo={`Orden pendiente: ${pagoRespuesta.referenciaOrdenExterna || ''}`}
+                mensaje="Aprueba la orden en el navegador PayPal Sandbox y luego confirma aquí."
+              />
+              {pagoRespuesta?.urlAprobacion ? (
+                <BotonPrimario
+                  titulo="Abrir PayPal Sandbox de nuevo"
+                  icono="open-outline"
+                  variante="paypal"
+                  onPress={reabrirPayPalPendiente}
+                  cargando={procesando}
+                />
+              ) : null}
               <BotonPrimario
                 titulo="Ya aprobé en PayPal — Confirmar"
+                icono="checkmark-circle"
                 variante="exito"
                 onPress={confirmarPendientePayPal}
                 cargando={procesando}
               />
               <BotonPrimario
-                titulo="Cancelar intento en PayPal"
+                titulo="Cancelar intento actual"
+                icono="close-circle-outline"
                 variante="contorno"
                 onPress={cancelarPendientePayPal}
                 cargando={procesando}
               />
             </>
-          ) : null}
+          ) : (
+            <BotonPrimario
+              titulo="Pagar en custodia con PayPal"
+              icono="card"
+              variante="paypal"
+              onPress={pagarConPayPal}
+              cargando={procesando}
+            />
+          )}
         </View>
       ) : null}
 
@@ -337,13 +379,65 @@ export default function PagoServicioScreen({ route, navigation }) {
               titulo="Fondos retenidos por moderación"
               mensaje="Existe un reporte o disputa abierta sobre esta solicitud. El dinero seguirá en custodia hasta su resolución."
             />
-          ) : null}
+          ) : (
+            <TarjetaAviso
+              tipo="exito"
+              titulo="Dinero protegido en custodia"
+              mensaje="Cuando el técnico finalice a satisfacción, confirma abajo para liberar los fondos en PayPal."
+            />
+          )}
           <BotonPrimario
-            titulo="Confirmar servicio recibido"
+            titulo="Confirmar servicio recibido y liberar"
+            icono="lock-open"
             variante="exito"
             onPress={liberarCustodia}
             cargando={procesando}
           />
+        </View>
+      ) : null}
+
+      {comprobante ? (
+        <View style={estilos.cardComprobante}>
+          <View style={estilos.compHead}>
+            <Ionicons name="receipt-outline" size={20} color={COLORES.primario} />
+            <Text style={estilos.compTitulo}>Comprobante Digital</Text>
+            <BadgeEstado estado={comprobante.estadoPago} />
+          </View>
+
+          <View style={estilos.compFila}>
+            <Text style={estilos.compLbl}>N° Comprobante</Text>
+            <Text style={estilos.compVal}>{comprobante.numeroComprobante}</Text>
+          </View>
+          <View style={estilos.compFila}>
+            <Text style={estilos.compLbl}>Pasarela</Text>
+            <Text style={estilos.compVal}>{(comprobante.pasarela || 'paypal').toUpperCase()}</Text>
+          </View>
+          <View style={estilos.compFila}>
+            <Text style={estilos.compLbl}>Ref. Autorización</Text>
+            <Text style={estilos.compVal}>{comprobante.referenciaPasarela}</Text>
+          </View>
+          <View style={estilos.compFila}>
+            <Text style={estilos.compLbl}>Profesional</Text>
+            <Text style={estilos.compVal}>{comprobante.nombreProfesional}</Text>
+          </View>
+          <View style={estilos.compFila}>
+            <Text style={estilos.compLbl}>Categoría</Text>
+            <Text style={estilos.compVal}>{comprobante.nombreCategoria}</Text>
+          </View>
+          <View style={estilos.compFila}>
+            <Text style={estilos.compLbl}>Total Pagado (COP)</Text>
+            <Text style={[estilos.compVal, { color: COLORES.primario }]}>
+              ${Number(comprobante.totalPagado).toLocaleString('es-CO')} COP
+            </Text>
+          </View>
+          {comprobante.montoUsd ? (
+            <View style={estilos.compFila}>
+              <Text style={estilos.compLbl}>Cobrado PayPal (USD)</Text>
+              <Text style={[estilos.compVal, { color: COLORES.paypalOscuro }]}>
+                ${Number(comprobante.montoUsd).toFixed(2)} USD
+              </Text>
+            </View>
+          ) : null}
         </View>
       ) : null}
     </ScrollView>
@@ -359,26 +453,45 @@ const estilos = StyleSheet.create({
   },
   contenedor: {
     padding: ESPACIADO.md,
-    backgroundColor: COLORES.fondo
+    backgroundColor: COLORES.fondo,
+    paddingBottom: 28
   },
   tarjeta: {
     backgroundColor: COLORES.tarjeta,
-    borderRadius: 12,
+    borderRadius: RADIOS.lg,
     padding: ESPACIADO.md,
     borderWidth: 1,
     borderColor: COLORES.borde,
+    marginBottom: 12,
+    ...SOMBRAS.tarjeta
+  },
+  headerResumen: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     marginBottom: 12
   },
+  icoEscudo: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: COLORES.paypalSuave,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
   titulo: {
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: '800',
-    color: COLORES.texto,
-    marginBottom: 8
+    color: COLORES.texto
+  },
+  subResumen: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORES.paypal
   },
   texto: {
-    fontSize: 13,
-    color: COLORES.textoSecundario,
-    marginTop: 3
+    fontSize: 13.5,
+    color: COLORES.textoSecundario
   },
   valor: {
     fontSize: 14,
@@ -388,12 +501,12 @@ const estilos = StyleSheet.create({
   linea: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 6
+    marginTop: 7
   },
   lineaTotal: {
     borderTopWidth: 1,
     borderTopColor: COLORES.borde,
-    paddingTop: 8,
+    paddingTop: 10,
     marginTop: 10
   },
   totalLabel: {
@@ -402,31 +515,58 @@ const estilos = StyleSheet.create({
     color: COLORES.texto
   },
   totalValor: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: COLORES.primario,
-    marginTop: 4
+    fontSize: 18,
+    fontWeight: '900',
+    color: COLORES.primario
   },
   cajaUsd: {
-    marginTop: 10,
-    backgroundColor: COLORES.primarioSuave,
-    borderRadius: 8,
-    padding: 10
+    marginTop: 12,
+    backgroundColor: COLORES.paypalSuave,
+    borderWidth: 1,
+    borderColor: COLORES.paypalBorde,
+    borderRadius: RADIOS.md,
+    padding: 12
+  },
+  filaUsdTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4
   },
   textoUsd: {
     fontSize: 14,
     fontWeight: '800',
-    color: COLORES.primario
+    color: COLORES.paypalOscuro
   },
   detalleUsd: {
     fontSize: 12,
-    color: COLORES.textoSecundario,
-    marginTop: 2
+    color: COLORES.paypal,
+    marginTop: 3
   },
-  estadoBadge: {
+  tarjetaPayPal: {
+    backgroundColor: COLORES.tarjeta,
+    borderRadius: RADIOS.lg,
+    padding: ESPACIADO.md,
+    borderWidth: 1.5,
+    borderColor: COLORES.paypalBorde,
+    marginBottom: 12,
+    ...SOMBRAS.elevada
+  },
+  paypalCab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6
+  },
+  paypalTitulo: {
+    fontSize: 16,
     fontWeight: '800',
-    color: COLORES.exito,
-    marginBottom: 4
+    color: COLORES.paypalOscuro
+  },
+  paypalDesc: {
+    fontSize: 12.5,
+    color: COLORES.textoSecundario,
+    lineHeight: 18,
+    marginBottom: 10
   },
   opcionMetodo: {
     borderWidth: 1,
@@ -442,5 +582,44 @@ const estilos = StyleSheet.create({
   resumenMetodo: {
     fontWeight: '700',
     color: COLORES.texto
+  },
+  cardComprobante: {
+    backgroundColor: COLORES.tarjeta,
+    borderRadius: RADIOS.lg,
+    padding: ESPACIADO.md,
+    borderWidth: 1,
+    borderColor: COLORES.borde,
+    ...SOMBRAS.tarjeta
+  },
+  compHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORES.borde
+  },
+  compTitulo: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORES.texto
+  },
+  compFila: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 5
+  },
+  compLbl: {
+    fontSize: 12.5,
+    color: COLORES.textoSecundario
+  },
+  compVal: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: COLORES.texto,
+    maxWidth: '58%',
+    textAlign: 'right'
   }
 });
