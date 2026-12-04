@@ -149,4 +149,5 @@ Categorías semilla: `Electricidad`, `Plomería`, `Gas`, `Cerrajería`, `Carpint
 
 ## 6. Pruebas HTTP y Guion de Demo
 - Colección completa de endpoints (Sprint 1 a 3 + PayPal): [api-tests/a-la-mano.http](api-tests/a-la-mano.http).
-- Guion paso a paso de demostración de 5 minutos: [GUION_DEMO_5MIN.md](GUION_DEMO_5MIN.md).
+
+
